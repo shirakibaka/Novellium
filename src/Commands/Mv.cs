@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using Cosmos.Kernel.HAL.Vfs;
 using Cosmos.Kernel.System.Vfs;
 using Novellium.IO;
+using Novellium.IO.Cache;
 using Novellium.Process;
 
 namespace Novellium.Commands;
@@ -12,7 +13,7 @@ public static class Mv
 {
     public static void Run(int pid, string[] args)
     {
-        bool force = false, verbose = false;
+        bool verbose = false;
         var sources = new List<string>();
         string target = string.Empty;
 
@@ -21,9 +22,8 @@ public static class Mv
             string a = args[i];
             if (a.StartsWith("--"))
             {
-                if (a == "--force") force = true;
-                else if (a == "--verbose") verbose = true;
-                else
+                if (a == "--verbose") verbose = true;
+                else if (a != "--force")
                 {
                     Output.WriteLine($"mv: unrecognized option '{a}'", ConsoleColor.Red);
                     Output.WriteLine("Try 'mv --help' for more information.", ConsoleColor.Gray);
@@ -36,9 +36,8 @@ public static class Mv
                 for (int j = 1; j < a.Length; j++)
                 {
                     char c = a[j];
-                    if (c == 'f') force = true;
-                    else if (c == 'v') verbose = true;
-                    else
+                    if (c == 'v') verbose = true;
+                    else if (c != 'f')
                     {
                         Output.WriteLine($"mv: invalid option -- '{c}'", ConsoleColor.Red);
                         Output.WriteLine("Try 'mv --help' for more information.", ConsoleColor.Gray);
@@ -78,7 +77,7 @@ public static class Mv
         foreach (string src in sources)
         {
             string srcPath = CManager.ResolvePath(src);
-            if (!VfsManager.TryStat(srcPath, out VfsStat srcStat))
+            if (!VfsManager.TryStat(srcPath, out _))
             {
                 Output.WriteLine($"mv: cannot stat '{src}': No such file or directory", ConsoleColor.Red);
                 hasError = true;
@@ -92,90 +91,37 @@ public static class Mv
                 destPath = targetPath == "/" ? "/" + name : targetPath + "/" + name;
             }
 
-            if (!MoveItem(srcPath, destPath, srcStat, force, verbose)) hasError = true;
+            if (!MoveItem(srcPath, destPath, verbose)) hasError = true;
         }
 
         if (hasError) PManager.Exit(pid, 1);
     }
 
-    private static bool MoveItem(string srcPath, string destPath, VfsStat srcStat, bool force, bool verbose)
+    private static bool MoveItem(string srcPath, string destPath, bool verbose)
     {
         if (srcPath == destPath) return true;
 
-        if (srcStat.IsDirectory)
+        lock (VfsCacheEngine.FileAccessLock)
         {
-            if (global::System.IO.Directory.Exists(srcPath))
+            if (VfsManager.TryStat(srcPath, out var srcStat) && srcStat.IsDirectory)
             {
-                try
-                {
-                    global::System.IO.Directory.Move(srcPath, destPath);
-                    if (verbose) Output.WriteLine($"renamed '{srcPath}' -> '{destPath}'", ConsoleColor.Gray);
-                    return true;
-                }
-                catch { }
+                VfsCacheEngine.Clear();
             }
-        }
-        else
-        {
-            if (global::System.IO.File.Exists(srcPath))
+            else
             {
-                try
-                {
-                    global::System.IO.File.Move(srcPath, destPath);
-                    if (verbose) Output.WriteLine($"renamed '{srcPath}' -> '{destPath}'", ConsoleColor.Gray);
-                    return true;
-                }
-                catch { }
+                VfsCacheEngine.Invalidate(srcPath);
+                VfsCacheEngine.Invalidate(destPath);
             }
-        }
 
-        if (srcStat.IsDirectory)
-        {
-            if (Cp.CopyDir(srcPath, destPath, force, verbose))
+            if (VfsManager.TryRename(srcPath, destPath))
             {
-                RemoveDirRecursive(srcPath);
-                return true;
-            }
-        }
-        else
-        {
-            if (Cp.CopyFile(srcPath, destPath, srcStat, force, verbose))
-            {
-                VfsManager.TryUnlink(srcPath);
+                if (verbose) Output.WriteLine($"renamed '{srcPath}' -> '{destPath}'", ConsoleColor.Gray);
                 return true;
             }
         }
 
         Output.WriteLine($"mv: cannot move '{srcPath}' to '{destPath}': Operation failed", ConsoleColor.Red);
         return false;
-    }
-
-    private static void RemoveDirRecursive(string path)
-    {
-        if (!VfsManager.TryOpenDirectory(path, out var dir) || dir == null) return;
-
-        IReadOnlyList<IVfsInode>? entries = null;
-        using (dir)
-        {
-            dir.TryReadDir(out entries);
-        }
-
-        if (entries != null)
-        {
-            foreach (var e in entries)
-            {
-                if (e == null || string.IsNullOrEmpty(e.Name) || e.Name == "." || e.Name == "..") continue;
-
-                string child = path == "/" ? "/" + e.Name : path + "/" + e.Name;
-                if (VfsManager.TryStat(child, out VfsStat st))
-                {
-                    if (st.IsDirectory) RemoveDirRecursive(child);
-                    else VfsManager.TryUnlink(child);
-                }
-            }
-        }
-
-        VfsManager.TryRemoveDirectory(path);
     }
 
     private static string GetFileName(string path)

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using Cosmos.Kernel.HAL.Vfs;
 using Cosmos.Kernel.System.Vfs;
 using Novellium.IO;
+using Novellium.IO.Cache;
 using Novellium.Process;
 
 namespace Novellium.Commands;
@@ -12,7 +13,7 @@ public static class Cp
 {
     public static void Run(int pid, string[] args)
     {
-        bool recursive = false, force = false, verbose = false;
+        bool recursive = false, verbose = false;
         var sources = new List<string>();
         string target = string.Empty;
 
@@ -22,9 +23,8 @@ public static class Cp
             if (a.StartsWith("--"))
             {
                 if (a == "--recursive") recursive = true;
-                else if (a == "--force") force = true;
                 else if (a == "--verbose") verbose = true;
-                else
+                else if (a != "--force")
                 {
                     Output.WriteLine($"cp: unrecognized option '{a}'", ConsoleColor.Red);
                     Output.WriteLine("Try 'cp --help' for more information.", ConsoleColor.Gray);
@@ -38,9 +38,8 @@ public static class Cp
                 {
                     char c = a[j];
                     if (c is 'r' or 'R') recursive = true;
-                    else if (c == 'f') force = true;
                     else if (c == 'v') verbose = true;
-                    else
+                    else if (c != 'f')
                     {
                         Output.WriteLine($"cp: invalid option -- '{c}'", ConsoleColor.Red);
                         Output.WriteLine("Try 'cp --help' for more information.", ConsoleColor.Gray);
@@ -102,61 +101,84 @@ public static class Cp
                     hasError = true;
                     continue;
                 }
-                if (!CopyDir(srcPath, destPath, force, verbose)) hasError = true;
+                if (!CopyDir(srcPath, destPath, verbose))
+                {
+                    Output.WriteLine($"cp: cannot copy '{srcPath}' to '{destPath}'", ConsoleColor.Red);
+                    hasError = true;
+                }
             }
             else
             {
-                if (!CopyFile(srcPath, destPath, srcStat, force, verbose)) hasError = true;
+                if (!CopyFile(srcPath, destPath, verbose))
+                {
+                    Output.WriteLine($"cp: cannot copy '{srcPath}' to '{destPath}'", ConsoleColor.Red);
+                    hasError = true;
+                }
             }
         }
 
         if (hasError) PManager.Exit(pid, 1);
     }
 
-    public static bool CopyFile(string srcPath, string destPath, VfsStat srcStat, bool force, bool verbose)
+    private static bool CopyFile(string srcPath, string destPath, bool verbose)
     {
         if (srcPath == destPath) return true;
 
-        if (VfsManager.TryStat(destPath, out _))
+        lock (VfsCacheEngine.FileAccessLock)
         {
-            if (force) VfsManager.TryUnlink(destPath);
-            else VfsManager.TryUnlink(destPath);
-        }
+            if (!VfsManager.TryStat(srcPath, out var srcStat) || srcStat.IsDirectory) return false;
+            if (VfsManager.TryStat(destPath, out var existing) && existing.IsDirectory) return false;
 
-        if (!VfsManager.TryOpenFile(srcPath, out var inHandle) || inHandle == null) return false;
+            string directory = destPath[..(destPath.LastIndexOf('/') + 1)];
+            string temporary = directory + ".cp-" + Guid.NewGuid().ToString("N");
+            if (!VfsManager.TryOpenFile(srcPath, out var input) || input == null) return false;
+            using (input)
+            {
+                if (!VfsManager.TryCreateFile(temporary, srcStat.Mode)) return false;
+                try
+                {
+                    if (!VfsManager.TryOpenFile(temporary, out var output) || output == null) return false;
+                    using (output)
+                    {
+                        byte[] buffer = new byte[16 * 1024];
+                        ulong remaining = srcStat.Size;
+                        while (remaining > 0)
+                        {
+                            int count = (int)Math.Min((ulong)buffer.Length, remaining);
+                            long read = input.Read(buffer.AsSpan(0, count));
+                            if (read <= 0 || output.Write(buffer.AsSpan(0, (int)read)) != read) return false;
+                            remaining -= (ulong)read;
+                        }
+                        if (!output.TryFlush()) return false;
+                    }
 
-        byte[] content;
-        using (inHandle)
-        {
-            content = new byte[(int)srcStat.Size];
-            if (content.Length > 0) inHandle.Read(content);
-        }
-
-        if (!VfsManager.TryCreateFile(destPath, srcStat.Mode)) return false;
-        if (!VfsManager.TryOpenFile(destPath, out var outHandle) || outHandle == null) return false;
-
-        using (outHandle)
-        {
-            if (content.Length > 0) outHandle.Write(content);
-            outHandle.TryFlush();
+                    VfsCacheEngine.Invalidate(destPath);
+                    if (!VfsManager.TryRename(temporary, destPath)) return false;
+                }
+                finally
+                {
+                    if (VfsManager.TryStat(temporary, out _)) VfsManager.TryUnlink(temporary);
+                }
+            }
         }
 
         if (verbose) Output.WriteLine($"'{srcPath}' -> '{destPath}'", ConsoleColor.Gray);
         return true;
     }
 
-    public static bool CopyDir(string srcPath, string destPath, bool force, bool verbose)
+    private static bool CopyDir(string srcPath, string destPath, bool verbose)
     {
-        if (!VfsManager.TryStat(destPath, out VfsStat destStat))
+        if (srcPath == destPath || srcPath == "/" || destPath.StartsWith(srcPath + "/", StringComparison.Ordinal))
+            return false;
+
+        if (VfsManager.TryStat(destPath, out VfsStat destStat))
         {
-            if (VfsManager.TryStat(srcPath, out VfsStat sStat))
-            {
-                VfsManager.TryCreateDirectory(destPath, sStat.Mode);
-            }
-            else
-            {
-                VfsManager.TryCreateDirectory(destPath, (VfsMode)493);
-            }
+            if (!destStat.IsDirectory) return false;
+        }
+        else if (!VfsManager.TryStat(srcPath, out var source) ||
+                 !VfsManager.TryCreateDirectory(destPath, source.Mode))
+        {
+            return false;
         }
 
         if (verbose) Output.WriteLine($"'{srcPath}' -> '{destPath}'", ConsoleColor.Gray);
@@ -166,10 +188,10 @@ public static class Cp
         IReadOnlyList<IVfsInode>? entries = null;
         using (dir)
         {
-            dir.TryReadDir(out entries);
+            if (!dir.TryReadDir(out entries)) return false;
         }
 
-        if (entries == null) return true;
+        if (entries == null) return false;
 
         bool allOk = true;
         foreach (var e in entries)
@@ -183,13 +205,14 @@ public static class Cp
             {
                 if (childStat.IsDirectory)
                 {
-                    if (!CopyDir(childSrc, childDest, force, verbose)) allOk = false;
+                    if (!CopyDir(childSrc, childDest, verbose)) allOk = false;
                 }
                 else
                 {
-                    if (!CopyFile(childSrc, childDest, childStat, force, verbose)) allOk = false;
+                    if (!CopyFile(childSrc, childDest, verbose)) allOk = false;
                 }
             }
+            else allOk = false;
         }
         return allOk;
     }

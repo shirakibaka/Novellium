@@ -12,6 +12,8 @@ public static class VfsCacheEngine
 {
     private static readonly BlockCacheEngine SystemEngine = new(capacity: 32768, blockSize: 4096, new ClockPolicy());
 
+    internal static readonly object FileAccessLock = new();
+
     public static bool Enabled { get; set; } = true;
     public static bool Verbose { get; set; } = false;
     public static BlockCacheEngine Engine => SystemEngine;
@@ -19,7 +21,7 @@ public static class VfsCacheEngine
     public static ulong ComputeKey(string path, long blockIdx = 0)
     {
         ulong hash = 14695981039346656037UL;
-        string normalized = CManager.NormalizePath(path).ToLowerInvariant();
+        string normalized = CManager.NormalizePath(path);
         for (int i = 0; i < normalized.Length; i++)
         {
             hash ^= normalized[i];
@@ -31,6 +33,11 @@ public static class VfsCacheEngine
     }
 
     public static bool TryReadFile(string path, out byte[]? data)
+    {
+        lock (FileAccessLock) return TryReadFileLocked(path, out data);
+    }
+
+    private static bool TryReadFileLocked(string path, out byte[]? data)
     {
         if (!Enabled)
         {
@@ -91,7 +98,7 @@ public static class VfsCacheEngine
             {
                 byte[] rawDiskBuffer = new byte[totalSize];
                 long read = handle.Read(rawDiskBuffer);
-                if (read > 0)
+                if (read == totalSize)
                 {
                     // Partition file into 4KB pages and cache each page
                     for (int b = 0; b < numBlocks; b++)
@@ -146,6 +153,6 @@ public static class VfsCacheEngine
 
     public static void Clear()
     {
-        SystemEngine.Clear();
+        lock (FileAccessLock) SystemEngine.Clear();
     }
 }
