@@ -46,10 +46,11 @@ public static class Grep
         if (files.Count == 0 || (files.Count == 1 && files[0] == "-"))
         {
             string stdin = Output.GetStdin();
-            ProcessText(stdin, pattern, comp, invert, lineNum, prefix: null);
+            if (!ProcessText(stdin, pattern, comp, invert, lineNum, prefix: null)) PManager.Exit(pid, 1);
             return;
         }
 
+        bool found = false;
         bool showPrefix = files.Count > 1;
         foreach (string f in files)
         {
@@ -61,13 +62,15 @@ public static class Grep
                 return;
             }
             string text = CManager.ReadFileText(f);
-            ProcessText(text, pattern, comp, invert, lineNum, prefix: showPrefix ? f : null);
+            found |= ProcessText(text, pattern, comp, invert, lineNum, prefix: showPrefix ? f : null);
         }
+        if (!found) PManager.Exit(pid, 1);
     }
 
-    private static void ProcessText(string text, string pattern, StringComparison comp, bool invert, bool lineNum, string? prefix)
+    private static bool ProcessText(string text, string pattern, StringComparison comp, bool invert, bool lineNum, string? prefix)
     {
-        if (string.IsNullOrEmpty(text)) return;
+        if (string.IsNullOrEmpty(text)) return false;
+        bool found = false;
         string[] lines = text.Split('\n');
         for (int i = 0; i < lines.Length; i++)
         {
@@ -79,11 +82,13 @@ public static class Grep
 
             if (matches)
             {
+                found = true;
                 string pref = prefix != null ? $"{prefix}:" : "";
                 string numStr = lineNum ? $"{i + 1}:" : "";
                 Output.WriteLine($"{pref}{numStr}{line}");
             }
         }
+        return found;
     }
 
     public static void Help()

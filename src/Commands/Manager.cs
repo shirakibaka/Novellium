@@ -69,7 +69,7 @@ public static class CManager
         string full = ResolvePath(path);
         if (!append && VfsManager.TryStat(full, out _))
         {
-            VfsManager.TryUnlink(full);
+            if (!VfsManager.TryUnlink(full)) return false;
         }
         if (!VfsManager.TryStat(full, out _))
         {
@@ -78,10 +78,9 @@ public static class CManager
         if (!VfsManager.TryOpenFile(full, out var h) || h == null) return false;
         using (h)
         {
-            if (append) h.TrySeek(0, SeekWhence.End);
+            if (append && !h.TrySeek(0, SeekWhence.End)) return false;
             byte[] bytes = Encoding.UTF8.GetBytes(text);
-            h.Write(bytes);
-            h.TryFlush();
+            if ((bytes.Length > 0 && h.Write(bytes) != bytes.Length) || !h.TryFlush()) return false;
         }
 
         VfsCacheEngine.Invalidate(full);
@@ -133,54 +132,44 @@ public static class CManager
         public string Operator;
     }
 
-    public static int Execute(string input, int parentPid, out bool background)
+    public static int Execute(string input, int parentPid)
     {
-        background = false;
-        if (string.IsNullOrWhiteSpace(input)) return 0;
+        int status = 0;
+        string previousOperator = "";
 
-        List<CmdStatement> statements = ParseStatements(input);
-        int lastPidOrCode = 0;
-        int prevExitCode = 0;
-        string prevOp = "";
-
-        for (int i = 0; i < statements.Count; i++)
+        List<CmdStatement> statements = ParseStatements(input, out bool complete);
+        if (!complete)
         {
-            CmdStatement stmt = statements[i];
-            if (string.IsNullOrWhiteSpace(stmt.Text)) continue;
-
-            if (prevOp == "&&" && prevExitCode != 0)
-            {
-                prevOp = stmt.Operator;
-                continue;
-            }
-
-            bool stmtBg = (stmt.Operator == "&");
-            int pid = ExecutePipeline(stmt.Text, parentPid, out bool pipeBg, out int exitCode);
-            bool isBg = stmtBg || pipeBg;
-
-            if (isBg)
-            {
-                background = true;
-                if (pid > 0)
-                {
-                    Output.WriteLine($"[{pid}] started", ConsoleColor.DarkGray);
-                }
-                prevExitCode = 0;
-                lastPidOrCode = pid > 0 ? pid : 0;
-            }
-            else
-            {
-                prevExitCode = exitCode;
-                lastPidOrCode = exitCode;
-            }
-
-            prevOp = stmt.Operator;
+            Output.WriteLine("novsh: unclosed quote", ConsoleColor.Red);
+            return 2;
         }
 
-        return lastPidOrCode;
+        foreach (CmdStatement statement in statements)
+        {
+            if (string.IsNullOrWhiteSpace(statement.Text)) continue;
+            if (previousOperator != "&&" || status == 0)
+            {
+                if (statement.Operator == "&")
+                {
+                    int jobPid = PManager.Start(statement.Text, [], (pid, _) =>
+                        PManager.Exit(pid, ExecutePipeline(statement.Text, pid)), parentPid);
+                    status = jobPid > 0 ? 0 : 1;
+                    if (jobPid > 0) JManager.Add(jobPid, statement.Text);
+                    else Output.WriteLine("novsh: cannot start background job", ConsoleColor.Red);
+                }
+                else
+                {
+                    status = ExecutePipeline(statement.Text, parentPid);
+                }
+            }
+
+            previousOperator = statement.Operator;
+        }
+
+        return status;
     }
 
-    private static List<CmdStatement> ParseStatements(string input)
+    private static List<CmdStatement> ParseStatements(string input, out bool complete)
     {
         var list = new List<CmdStatement>();
         var sb = new StringBuilder();
@@ -229,127 +218,109 @@ public static class CManager
             list.Add(new CmdStatement { Text = remaining, Operator = "" });
         }
 
+        complete = !inDouble && !inSingle;
         return list;
     }
 
-    private static int ExecutePipeline(string input, int parentPid, out bool background, out int exitCode)
+    private static int ExecutePipeline(string input, int parentPid)
     {
-        background = false;
-        exitCode = 0;
         List<string> stages = SplitPipeline(input);
-        if (stages.Count > 1)
+        if (stages.Exists(string.IsNullOrWhiteSpace))
         {
-            string? pipeStdin = null;
-            int lastPid = 0;
-            for (int s = 0; s < stages.Count; s++)
-            {
-                bool isLast = (s == stages.Count - 1);
-                lastPid = ExecuteStage(stages[s], parentPid, out background, pipeStdin, captureStdout: !isLast, out string stageOut, out exitCode);
-                pipeStdin = stageOut;
-            }
-            return lastPid;
+            Output.WriteLine("novsh: empty pipeline stage", ConsoleColor.Red);
+            return 2;
         }
 
-        return ExecuteStage(input, parentPid, out background, stdinText: null, captureStdout: false, out _, out exitCode);
+        string? stdin = null;
+        int status = 0;
+        for (int i = 0; i < stages.Count; i++)
+            status = ExecuteStage(stages[i], parentPid, stdin, i < stages.Count - 1, out stdin);
+        return status;
     }
 
-    private static int ExecuteStage(string stageStr, int parentPid, out bool background, string? stdinText, bool captureStdout, out string capturedOut, out int exitCode)
+    private static int ExecuteStage(string stage, int parentPid, string? stdin, bool pipeOutput, out string? nextInput)
     {
-        capturedOut = "";
-        background = false;
-        exitCode = 0;
-
-        ParseRedirection(stageStr, out string cleanCmd, out string? inFile, out string? outFile, out bool append);
-
+        nextInput = "";
+        ParseRedirection(stage, out string command, out string? inFile, out string? outFile, out bool append);
         if (inFile != null)
         {
-            stdinText = ReadFileText(inFile);
+            string path = ResolvePath(inFile);
+            if (inFile.Length == 0 || !VfsManager.TryStat(path, out var stat) || stat.IsDirectory)
+            {
+                Output.WriteLine($"novsh: cannot read '{inFile}'", ConsoleColor.Red);
+                return 1;
+            }
+            stdin = ReadFileText(path);
         }
 
-        if (outFile != null)
-        {
-            captureStdout = true;
-        }
+        string[] args = SplitArgs(command);
+        if (args.Length == 0) return 2;
 
-        string[] args = SplitArgs(cleanCmd);
-        if (args.Length == 0) return 0;
-
-        if (args[^1] == "&")
-        {
-            background = true;
-            Array.Resize(ref args, args.Length - 1);
-            if (args.Length == 0) return 0;
-        }
-
-        string cmdName = args[0].ToLower();
-        CmdEntry? entry = CmdRegistry.Get(cmdName);
+        CmdEntry? entry = CmdRegistry.Get(args[0]);
         if (entry == null)
         {
-            Output.WriteLine($"Unknown command: {cmdName}", ConsoleColor.Red);
-            exitCode = 127;
-            return 0;
+            Output.WriteLine($"Unknown command: {args[0]}", ConsoleColor.Red);
+            return 127;
         }
 
-        for (int i = 1; i < args.Length; i++)
-        {
-            string a = args[i];
-            bool isHelp = (cmdName is "df" or "free") ? (a == "--help") : (a is "-h" or "--help");
-            if (isHelp)
-            {
-                entry.HelpHandler();
-                exitCode = 0;
-                return 0;
-            }
-        }
-
-        int pid = 0;
+        bool capture = pipeOutput || outFile != null;
+        int status = 0;
+        string output = "";
         if (entry.IsBuiltin)
         {
-            PInfo? parentProc = PManager.Get(parentPid);
-            if (parentProc != null)
-            {
-                if (stdinText != null) parentProc.StdinText = stdinText;
-                if (captureStdout) parentProc.StdoutBuffer = new StringBuilder();
-            }
+            PInfo? process = PManager.Get(parentPid);
+            if (process == null) return 1;
+            string savedInput = process.StdinText;
+            var savedBuffer = process.StdoutBuffer;
+            int savedStatus = process.BuiltinStatus;
+            process.StdinText = stdin ?? "";
+            process.StdoutBuffer = capture ? new StringBuilder() : null;
+            process.BuiltinStatus = 0;
             try
             {
-                entry.Handler(parentPid, args);
-                if (captureStdout && parentProc?.StdoutBuffer != null)
-                {
-                    capturedOut = parentProc.StdoutBuffer.ToString();
-                    parentProc.StdoutBuffer = null;
-                }
-                exitCode = 0;
+                RunCommand(entry, parentPid, args);
+                status = process.BuiltinStatus;
+                output = process.StdoutBuffer?.ToString() ?? "";
             }
             catch (Exception ex)
             {
-                OutputInfo.Error($"Builtin {cmdName} error: {ex.Message}");
-                exitCode = 1;
+                OutputInfo.Error($"Builtin {entry.Name} error: {ex.Message}");
+                status = 1;
             }
             finally
             {
-                if (parentProc != null) parentProc.StdinText = "";
+                process.StdinText = savedInput;
+                process.StdoutBuffer = savedBuffer;
+                process.BuiltinStatus = savedStatus;
             }
         }
         else
         {
-            pid = PManager.Start(entry.Name, args, entry.Handler, parentPid, isWaited: !background, stdinText: stdinText, captureStdout: captureStdout);
-            if (pid > 0 && !background)
-            {
-                if (PManager.Wait(parentPid, pid, out int code, out string stageOut))
-                {
-                    exitCode = code;
-                    if (captureStdout) capturedOut = stageOut;
-                }
-            }
+            int pid = PManager.Start(entry.Name, args, (child, arguments) => RunCommand(entry, child, arguments),
+                parentPid, isWaited: true, stdinText: stdin, captureStdout: capture);
+            if (pid <= 0 || !PManager.Wait(parentPid, pid, out status, out output)) return 1;
         }
 
-        if (outFile != null)
+        if (outFile == null)
         {
-            WriteFileText(outFile, capturedOut, append);
+            nextInput = output;
+        }
+        else if (outFile.Length == 0 || !WriteFileText(outFile, output, append))
+        {
+            Output.WriteLine($"novsh: cannot write '{outFile}'", ConsoleColor.Red);
+            return 1;
         }
 
-        return pid;
+        return status;
+    }
+
+    private static void RunCommand(CmdEntry entry, int pid, string[] args)
+    {
+        if (args.Length == 2 && (args[1] == "--help" ||
+            (args[1] == "-h" && entry.Name is not ("df" or "free"))))
+            entry.HelpHandler();
+        else
+            entry.Handler(pid, args);
     }
 
     private static List<string> SplitPipeline(string input)
@@ -361,8 +332,8 @@ public static class CManager
         for (int i = 0; i < input.Length; i++)
         {
             char c = input[i];
-            if (c == '"' && !inSingle) inDouble = !inDouble;
-            else if (c == '\'' && !inDouble) inSingle = !inSingle;
+            if (c == '"' && !inSingle) { inDouble = !inDouble; current.Append(c); }
+            else if (c == '\'' && !inDouble) { inSingle = !inSingle; current.Append(c); }
             else if (c == '|' && !inDouble && !inSingle)
             {
                 stages.Add(current.ToString().Trim());
@@ -370,7 +341,7 @@ public static class CManager
             }
             else current.Append(c);
         }
-        if (current.Length > 0) stages.Add(current.ToString().Trim());
+        stages.Add(current.ToString().Trim());
         return stages;
     }
 

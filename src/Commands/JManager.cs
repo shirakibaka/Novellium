@@ -29,6 +29,15 @@ public static class JManager
         Output.WriteLine($"[{id}] {pid} started");
     }
 
+    internal static int FindPid(int parentPid, string name)
+    {
+        List<Job> snapshot;
+        lock (Lock) snapshot = new(Jobs);
+        foreach (Job job in snapshot)
+            if (job.Name == name && PManager.GetParentPid(job.Pid) == parentPid) return job.Pid;
+        return -1;
+    }
+
     public static bool SetWaited(int pid, bool waited)
     {
         lock (Lock)
@@ -83,7 +92,7 @@ public static class JManager
             }
 
             if (p.State != PState.Zombie) continue;
-            if (!PManager.Reap(parentPid, j.Pid, out int code)) continue;
+            if (!PManager.Reap(parentPid, j.Pid, out int code, keepStatus: true)) continue;
 
             done ??= new();
             done.Add((j.Id, j.Pid, code));

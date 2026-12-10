@@ -34,22 +34,9 @@ public static class MainTest
         }
     }
 
-    private static int Exec(string cmd)
-    {
-        int activePid = PManager.CurrentPid;
-        int pid = CManager.Execute(cmd, activePid, out _);
-        if (pid == 0) return 0;
-        if (pid < 0) return -1;
-        if (!PManager.Wait(activePid, pid, out int code, timeoutMs: 15000))
-        {
-            PManager.Kill(pid);
-            PManager.Wait(activePid, pid, out _);
-            return -1;
-        }
-        return code;
-    }
+    private static int Exec(string cmd) => CManager.Execute(cmd, PManager.CurrentPid);
 
-    public static void Run()
+    public static bool Run()
     {
         Passed = 0; Failed = 0; FailedTests.Clear();
         Output.WriteDirectLine("Running Novellium Test Suite...", ConsoleColor.White);
@@ -111,6 +98,7 @@ public static class MainTest
             }
         }
         Output.WriteDirectLine();
+        return Failed == 0;
     }
 
     private static TestBlock RunBlock(string title, Func<TestBlock> func)
@@ -239,47 +227,54 @@ public static class MainTest
 
         int p1 = PManager.Start("test-seq-1", [], (pid, args) => { });
         int p2 = PManager.Start("test-seq-2", [], (pid, args) => { });
-        Check(p2 == p1 + 1, "PID allocation sequence");
-        PManager.Wait(1, p1, out _);
-        PManager.Wait(1, p2, out _);
+        Check(p1 > 1 && p2 > 1 && p1 != p2, "Unique PIDs for live children");
+        PManager.Wait(1, p1, out _, timeoutMs: 4000);
+        PManager.Wait(1, p2, out _, timeoutMs: 4000);
 
         int fgPid = PManager.Start("test-fg", [], (pid, args) => Thread.Sleep(2));
-        Check(fgPid > 1 && PManager.Wait(1, fgPid, out int fgCode) && fgCode == 0, "Foreground spawn & wait");
+        Check(fgPid > 1 && PManager.Wait(1, fgPid, out int fgCode, timeoutMs: 4000) && fgCode == 0, "Foreground spawn & wait");
 
         int exitPid = PManager.Start("test-exit-code", [], (pid, args) => PManager.Exit(pid, 42));
-        Check(PManager.Wait(1, exitPid, out int exitCode) && exitCode == 42, "Explicit exit code 42");
+        Check(PManager.Wait(1, exitPid, out int exitCode, timeoutMs: 4000) && exitCode == 42, "Explicit exit code 42");
 
         int crashPid = PManager.Start("test-crash", [], (pid, args) => throw new InvalidOperationException("crash"));
-        Check(PManager.Wait(1, crashPid, out int crashCode) && crashCode == 1, "Exception crash handling");
+        Check(PManager.Wait(1, crashPid, out int crashCode, timeoutMs: 4000) && crashCode == 1, "Exception crash handling");
 
-        int killPid = PManager.Start("test-kill", [], (pid, args) => { while (!PManager.IsKillReq(pid)) Thread.Sleep(2); });
-        Check(PManager.Kill(killPid) && PManager.Wait(1, killPid, out int killCode) && killCode == 137, "Process kill signal (137)");
+        int killPid = PManager.Start("test-kill", [], WaitForKill);
+        Check(PManager.Kill(killPid) && PManager.Wait(1, killPid, out int killCode, timeoutMs: 4000) && killCode == 137, "Process kill signal (137)");
 
         int zombiePid = PManager.Start("zombie-proc", [], (pid, args) => { }, 1);
         Thread.Sleep(5);
         Check(PManager.Reap(1, zombiePid, out int zCode) && zCode == 0, "Zombie state & reap");
 
-        int parentPid = PManager.Start("parent-proc", [], (pid, args) => { while (!PManager.IsKillReq(pid)) Thread.Sleep(2); });
-        int childPid = PManager.Start("child-proc", [], (pid, args) => { while (!PManager.IsKillReq(pid)) Thread.Sleep(2); }, parentPid);
+        int parentPid = PManager.Start("parent-proc", [], WaitForKill);
+        int childPid = PManager.Start("child-proc", [], WaitForKill, parentPid);
         PManager.Kill(parentPid);
-        PManager.Wait(1, parentPid, out _);
+        PManager.Wait(1, parentPid, out _, timeoutMs: 4000);
         PInfo? childP = PManager.Get(childPid);
         Check(childP != null && childP.ParentPid == 1, "Process reparenting to PID 1");
         PManager.Kill(childPid);
-        PManager.Wait(1, childPid, out _);
+        PManager.Wait(1, childPid, out _, timeoutMs: 4000);
 
         int orphanPid = PManager.Start("orphan-proc", [], (pid, args) => { }, 1);
         Thread.Sleep(5);
         Check(PManager.ReapOrphans(true) >= 1, "Orphan zombie reaping");
 
         int subCwdPid = PManager.Start("test-cwd-sub", [], (pid, args) => { PManager.SetCwd(pid, "/tmp"); }, 1);
-        PManager.Wait(1, subCwdPid, out _);
+        PManager.Wait(1, subCwdPid, out _, timeoutMs: 4000);
         Check(PManager.GetCwd(1) == "/", "Per-process CWD isolation");
 
         PInfo? kInfo = PManager.Get(1);
         Check(kInfo != null && kInfo.Name == "kernel", "Thread instance tracking");
 
         return block;
+    }
+
+    private static void WaitForKill(int pid, string[] args)
+    {
+        long deadline = Environment.TickCount64 + 3000;
+        while (!PManager.IsKillReq(pid) && Environment.TickCount64 < deadline)
+            Thread.Sleep(25);
     }
 
     private static TestBlock TestPathNormalization()
@@ -375,12 +370,11 @@ public static class MainTest
         Exec("cd ..");
         string bgApp = $"{ws}/build/app.bin";
         int activePid = PManager.CurrentPid;
-        int bgPid = CManager.Execute($"touch {bgApp} &", activePid, out bool isBg);
-        Check(isBg && bgPid > 0, "Spawn background build job (&)");
+        Check(CManager.Execute($"touch {bgApp} &", activePid) == 0, "Spawn background build job (&)");
         Check(Exec("ps") == 0 && Exec("jobs") == 0, "Concurrent ps & jobs inspection");
-
-        bool waited = PManager.Wait(activePid, bgPid, out int code);
-        Check(waited && code == 0 && VfsManager.TryStat(bgApp, out _), "Background build finished (exit 0)");
+        int bgPid = JManager.FindPid(activePid, $"touch {bgApp}");
+        Check(bgPid > 0 && Exec($"wait {bgPid}") == 0 && VfsManager.TryStat(bgApp, out _),
+            "Background build finished (exit 0)");
 
         Check(Exec("dmesg") == 0, "dmesg & syslog inspection");
 
@@ -549,15 +543,26 @@ public static class MainTest
         Exec($"echo \"Part1\" > {seqFile} ; echo \"Part2\" >> {seqFile}");
         Check(CManager.ReadFileText(seqFile).Contains("Part2"), "; sequential execution operator");
 
-        // Test & background execution
         string bgFile = "/tmp/bg_out.dat";
-        Check(Exec($"dd if=/dev/urandom of={bgFile} bs=512 count=4 &") >= 0, "& background async job launch");
+        const string background = "dd if=/dev/urandom of=/tmp/bg_out.dat bs=512 count=4";
+        Check(Exec(background + " &") == 0, "Launch a background command");
+        int bgPid = JManager.FindPid(PManager.CurrentPid, background);
+        Check(bgPid > 0 && Exec($"wait {bgPid}") == 0 && Exec($"wait {bgPid}") != 0,
+            "Wait consumes the background status once");
+
+        string quoted = "/tmp/quoted_pipe.txt";
+        Check(Exec($"""echo "alpha beta|gamma" | grep "alpha beta|gamma" > {quoted}""") == 0 &&
+            CManager.ReadFileText(quoted).Trim() == "alpha beta|gamma", "Quoted arguments and operators in a pipeline");
+        Check(Exec("echo hi | grep absent && echo wrong") == 1, "&& skips after a pipeline with no match");
+        Check(Exec("cd /nonexistent_file_xyz.dat && echo wrong") == 1, "&& skips after a failing builtin");
+        Check(Exec("echo hi > /nonexistent_file_xyz.dat/out && echo wrong") == 1,
+            "&& skips after output redirection fails");
 
         // Test < input redirection
         Exec($"grep alpha < {rFile} > /tmp/stdin_res.txt");
         Check(CManager.ReadFileText("/tmp/stdin_res.txt").Trim() == "alpha", "< input redirection operator");
 
-        Exec($"rm -f {rFile} /tmp/grep_res.txt /tmp/head_res.txt /tmp/tail_res.txt /tmp/wc_res.txt /tmp/tee1.txt /tmp/tee2.txt {andFile1} /tmp/and_out.txt /tmp/and_out2.txt {seqFile} {bgFile} /tmp/stdin_res.txt");
+        Exec($"rm -f {rFile} /tmp/grep_res.txt /tmp/head_res.txt /tmp/tail_res.txt /tmp/wc_res.txt /tmp/tee1.txt /tmp/tee2.txt {andFile1} /tmp/and_out.txt /tmp/and_out2.txt {seqFile} {bgFile} {quoted} /tmp/stdin_res.txt");
 
         return block;
     }

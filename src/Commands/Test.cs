@@ -2,6 +2,7 @@
 using System;
 using Novellium.IO;
 using Novellium.Tests;
+using Novellium.Process;
 
 namespace Novellium.Commands;
 
@@ -9,7 +10,7 @@ public static class Test
 {
     public static void Run(int pid, string[] args)
     {
-        MainTest.Run();
+        if (!MainTest.Run()) PManager.Exit(pid, 1);
     }
 
     public static void Help()

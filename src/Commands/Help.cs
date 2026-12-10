@@ -19,6 +19,7 @@ public static class Help
             }
 
             Output.WriteLine($"help: no help topics match '{args[1]}'. Try 'help'.", ConsoleColor.Red);
+            if (Novellium.Process.PManager.Get(pid) is { } process) process.BuiltinStatus = 1;
             return;
         }
 

@@ -11,6 +11,8 @@ public class PInfo
     public string Name = "";
     public PState State;
     public int ExitCode;
+    public int BuiltinStatus;
+    public int? RequestedExitCode;
     public bool KillReq;
     public bool IsWaited;
     public Thread? Thread;

@@ -54,6 +54,7 @@ public static class Wait
 
             JManager.Remove(targetPid, out _);
             Output.WriteLine($"wait: process {targetPid} exited with {exitCode}");
+            PManager.Exit(pid, exitCode);
         }
         finally
         {

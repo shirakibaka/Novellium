@@ -17,17 +17,7 @@ public static class Novsh
             if (input == null || PManager.IsKillReq(pid)) break;
             if (string.IsNullOrWhiteSpace(input)) continue;
 
-            int child = CManager.Execute(input, pid, out bool bg);
-            if (child <= 0) continue;
-
-            if (bg)
-            {
-                PInfo? p = PManager.Get(child);
-                if (p != null) JManager.Add(child, p.Name);
-                continue;
-            }
-
-            PManager.Wait(pid, child, out _);
+            CManager.Execute(input, pid);
         }
     }
 
