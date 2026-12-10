@@ -85,13 +85,13 @@ public static class JManager
             if (j.IsWaited) continue;
 
             PInfo? p = PManager.Get(j.Pid);
-            if (p == null || p.ParentPid != parentPid)
+            if (p == null)
             {
                 Remove(j.Pid, out _);
                 continue;
             }
 
-            if (p.State != PState.Zombie) continue;
+            if (p.ParentPid != parentPid || p.State != PState.Zombie) continue;
             if (!PManager.Reap(parentPid, j.Pid, out int code, keepStatus: true)) continue;
 
             done ??= new();

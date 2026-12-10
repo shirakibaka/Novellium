@@ -48,7 +48,7 @@ public static class CmdRegistry
         Register(new CmdEntry("ps", "ps", "report snapshot of current processes", Ps.Run, Ps.Help));
         Register(new CmdEntry("jobs", "jobs", "list active background jobs", Jobs.Run, Jobs.Help, isBuiltin: true));
         Register(new CmdEntry("kill", "kill <pid>", "terminate a process by PID", Kill.Run, Kill.Help));
-        Register(new CmdEntry("wait", "wait <pid>", "wait for a child process to terminate", Wait.Run, Wait.Help));
+        Register(new CmdEntry("wait", "wait <pid>", "wait for a child process to terminate", Wait.Run, Wait.Help, isBuiltin: true));
         Register(new CmdEntry("sleep", "sleep <seconds>", "delay for a specified number of seconds", Sleep.Run, Sleep.Help));
         Register(new CmdEntry("dmesg", "dmesg [options]", "print system and kernel log buffer", Dmesg.Run, Dmesg.Help));
         Register(new CmdEntry("clear", "clear", "clear the terminal screen", Clear.Run, Clear.Help, isBuiltin: true));

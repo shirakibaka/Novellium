@@ -9,6 +9,8 @@ namespace Novellium.Commands;
 
 public static class Dmesg
 {
+    private const int LevelWidth = 6;
+
     public static void Run(int pid, string[] args)
     {
         bool clear = false;
@@ -32,6 +34,10 @@ public static class Dmesg
         }
         else
         {
+            int facilityWidth = 0;
+            foreach (var log in logs)
+                facilityWidth = Math.Max(facilityWidth, log.Facility.Length);
+
             foreach (var log in logs)
             {
                 string time = $"[{log.Timestamp.Year:D4}-{log.Timestamp.Month:D2}-{log.Timestamp.Day:D2} {log.Timestamp.Hour:D2}:{log.Timestamp.Minute:D2}:{log.Timestamp.Second:D2}]";
@@ -47,8 +53,10 @@ public static class Dmesg
                     _ => (ConsoleColor.White, "LOG")
                 };
 
-                Output.Write($"[{tag,-5}] ", col);
-                Output.Write($"[{log.Facility}] ", ConsoleColor.Gray);
+                int leftPadding = (LevelWidth - tag.Length) / 2;
+                string centeredTag = tag.PadLeft(tag.Length + leftPadding).PadRight(LevelWidth);
+                Output.Write($"[{centeredTag}] ", col);
+                Output.Write($"[{log.Facility.PadRight(facilityWidth)}] ", ConsoleColor.Gray);
                 Output.WriteLine(log.Message, ConsoleColor.White);
             }
         }

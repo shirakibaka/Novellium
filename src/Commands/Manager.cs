@@ -151,11 +151,7 @@ public static class CManager
             {
                 if (statement.Operator == "&")
                 {
-                    int jobPid = PManager.Start(statement.Text, [], (pid, _) =>
-                        PManager.Exit(pid, ExecutePipeline(statement.Text, pid)), parentPid);
-                    status = jobPid > 0 ? 0 : 1;
-                    if (jobPid > 0) JManager.Add(jobPid, statement.Text);
-                    else Output.WriteLine("novsh: cannot start background job", ConsoleColor.Red);
+                    status = StartBackgroundJob(statement.Text, parentPid);
                 }
                 else
                 {
@@ -220,6 +216,32 @@ public static class CManager
 
         complete = !inDouble && !inSingle;
         return list;
+    }
+
+    private static int StartBackgroundJob(string input, int parentPid)
+    {
+        // The integration suite pauses services and captures output across the shell.
+        foreach (string stage in SplitPipeline(input))
+        {
+            ParseRedirection(stage, out string command, out _, out _, out _);
+            string[] args = SplitArgs(command);
+            if (args.Length != 0 && CmdRegistry.Get(args[0]) is { Name: "test" } entry && !IsHelpRequest(entry, args))
+            {
+                Output.WriteLine("test: run the test suite in the foreground.", ConsoleColor.Yellow);
+                return 2;
+            }
+        }
+
+        int pid = PManager.Start(input, [], (pid, _) =>
+            PManager.Exit(pid, ExecutePipeline(input, pid)), parentPid);
+        if (pid <= 0)
+        {
+            Output.WriteLine("novsh: cannot start background job", ConsoleColor.Red);
+            return 1;
+        }
+
+        JManager.Add(pid, input);
+        return 0;
     }
 
     private static int ExecutePipeline(string input, int parentPid)
@@ -314,10 +336,13 @@ public static class CManager
         return status;
     }
 
+    private static bool IsHelpRequest(CmdEntry entry, string[] args)
+        => args.Length == 2 && (args[1] == "--help" ||
+            (args[1] == "-h" && entry.Name is not ("df" or "free")));
+
     private static void RunCommand(CmdEntry entry, int pid, string[] args)
     {
-        if (args.Length == 2 && (args[1] == "--help" ||
-            (args[1] == "-h" && entry.Name is not ("df" or "free"))))
+        if (IsHelpRequest(entry, args))
             entry.HelpHandler();
         else
             entry.Handler(pid, args);

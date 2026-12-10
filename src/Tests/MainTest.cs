@@ -17,6 +17,7 @@ namespace Novellium.Tests;
 
 public static class MainTest
 {
+    private static int Running;
     private static int Passed, Failed;
     private static readonly List<string> FailedTests = new();
     private static TestBlock? CurBlock;
@@ -38,41 +39,65 @@ public static class MainTest
 
     public static bool Run()
     {
+        // The suite shares its result counters, output capture and /tmp paths.
+        if (Interlocked.CompareExchange(ref Running, 1, 0) != 0)
+        {
+            Output.WriteDirectLine("\ntest: a test suite is already running.", ConsoleColor.Yellow);
+            return false;
+        }
+
+        try
+        {
+            return RunSuite();
+        }
+        finally
+        {
+            Volatile.Write(ref Running, 0);
+        }
+    }
+
+    private static bool RunSuite()
+    {
         Passed = 0; Failed = 0; FailedTests.Clear();
         Output.WriteDirectLine("Running Novellium Test Suite...", ConsoleColor.White);
 
         string oldCwd = CManager.CurrentDirectory;
         bool prevAutoReap = PManager.AutomaticOrphanReaping;
-        PManager.AutomaticOrphanReaping = false;
-
         bool prevPauseSyslog = Syslogd.PauseDiskFlushing;
-        Syslogd.PauseDiskFlushing = true;
 
         List<TestBlock> blocks = new();
-        Output.StartCapture();
         try
         {
-            blocks.Add(RunBlock("Kernel & Core Subsystems", TestKernelAndSubsystems));
-            blocks.Add(RunBlock("Process & Job Lifecycle", TestProcessLifecycle));
-            blocks.Add(RunBlock("Path Normalization & Resolution", TestPathNormalization));
-            blocks.Add(RunBlock("Ext2 Filesystem Engine", TestExt2Filesystem));
-            blocks.Add(RunBlock("End-To-End Developer Workflow", TestE2EDeveloperWorkflow));
-            blocks.Add(RunBlock("cd & pwd Utility Tests", TestCdAndPwdCommands));
-            blocks.Add(RunBlock("File & Directory Operations", TestFileCommands));
-            blocks.Add(RunBlock("System Info & Utilities", TestSystemInfoUtilities));
-            blocks.Add(RunBlock("Unix Utilities & Redirection", TestUnixCoreutilsAndRedirection));
-            blocks.Add(RunBlock("find & tree Commands", TestFindAndTreeCommands));
-            blocks.Add(RunBlock("cp & mv Commands", TestCpAndMvCommands));
-            blocks.Add(RunBlock("Clock Cache Engine", TestClockCache));
-            blocks.Add(RunBlock("fallocate, dd & /dev/urandom", TestFallocateAndDdCommands));
-            blocks.Add(RunBlock("VFS Global 128MB Cache Integration", TestVfsGlobalCache));
+            PManager.AutomaticOrphanReaping = false;
+            Syslogd.PauseDiskFlushing = true;
+            Output.StartCapture();
+            try
+            {
+                blocks.Add(RunBlock("Kernel & Core Subsystems", TestKernelAndSubsystems));
+                blocks.Add(RunBlock("Process & Job Lifecycle", TestProcessLifecycle));
+                blocks.Add(RunBlock("Path Normalization & Resolution", TestPathNormalization));
+                blocks.Add(RunBlock("Ext2 Filesystem Engine", TestExt2Filesystem));
+                blocks.Add(RunBlock("End-To-End Developer Workflow", TestE2EDeveloperWorkflow));
+                blocks.Add(RunBlock("cd & pwd Utility Tests", TestCdAndPwdCommands));
+                blocks.Add(RunBlock("File & Directory Operations", TestFileCommands));
+                blocks.Add(RunBlock("System Info & Utilities", TestSystemInfoUtilities));
+                blocks.Add(RunBlock("Unix Utilities & Redirection", TestUnixCoreutilsAndRedirection));
+                blocks.Add(RunBlock("find & tree Commands", TestFindAndTreeCommands));
+                blocks.Add(RunBlock("cp & mv Commands", TestCpAndMvCommands));
+                blocks.Add(RunBlock("Clock Cache Engine", TestClockCache));
+                blocks.Add(RunBlock("fallocate, dd & /dev/urandom", TestFallocateAndDdCommands));
+                blocks.Add(RunBlock("VFS Global 128MB Cache Integration", TestVfsGlobalCache));
+            }
+            finally
+            {
+                Output.StopCapture();
+            }
         }
         finally
         {
-            Output.StopCapture();
-            Syslogd.PauseDiskFlushing = prevPauseSyslog;
-            PManager.AutomaticOrphanReaping = prevAutoReap;
             CManager.CurrentDirectory = oldCwd;
+            PManager.AutomaticOrphanReaping = prevAutoReap;
+            Syslogd.PauseDiskFlushing = prevPauseSyslog;
         }
 
         Output.WriteDirectLine();
@@ -545,10 +570,12 @@ public static class MainTest
 
         string bgFile = "/tmp/bg_out.dat";
         const string background = "dd if=/dev/urandom of=/tmp/bg_out.dat bs=512 count=4";
-        Check(Exec(background + " &") == 0, "Launch a background command");
-        int bgPid = JManager.FindPid(PManager.CurrentPid, background);
-        Check(bgPid > 0 && Exec($"wait {bgPid}") == 0 && Exec($"wait {bgPid}") != 0,
-            "Wait consumes the background status once");
+        Check("Launch background dd", () => Exec(background + " &") == 0);
+        Check("Wait consumes the background status once", () =>
+        {
+            int bgPid = JManager.FindPid(PManager.CurrentPid, background);
+            return bgPid > 0 && Exec($"wait {bgPid}") == 0 && Exec($"wait {bgPid}") != 0;
+        });
 
         string quoted = "/tmp/quoted_pipe.txt";
         Check(Exec($"""echo "alpha beta|gamma" | grep "alpha beta|gamma" > {quoted}""") == 0 &&
@@ -746,6 +773,18 @@ public static class MainTest
 
     private static void Check(bool condition, string name)
     {
+        ShowCheck(name);
+        RecordCheck(name, condition);
+    }
+
+    private static void Check(string name, Func<bool> test)
+    {
+        ShowCheck(name);
+        RecordCheck(name, test());
+    }
+
+    private static void ShowCheck(string name)
+    {
         string runText = $"Running: {CurBlockName} -> {name}...";
         int pad = Math.Max(0, LastLineLen - runText.Length);
         Output.WriteDirect("\r  [", ConsoleColor.White);
@@ -753,7 +792,10 @@ public static class MainTest
         Output.WriteDirect("] ", ConsoleColor.White);
         Output.WriteDirect(runText + new string(' ', pad), ConsoleColor.Gray);
         LastLineLen = runText.Length;
+    }
 
+    private static void RecordCheck(string name, bool condition)
+    {
         if (condition)
         {
             Passed++;

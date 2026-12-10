@@ -37,12 +37,12 @@ All commands are implemented in `src/Commands/` and support `-h` / `--help`:
 | `sleep` | Delay execution | Seconds |
 | `clear` | Clear terminal screen | |
 | `help` | Command reference | `[command]` |
-| `test` | Automated test suites | `[all\|process\|command\|system\|ext2\|output]` |
+| `test` | Run the integration suite in the foreground | `-h`, `--help` |
 
-## Pre-built Images & Testing
+## Pre-built Images
 
 For immediate testing without building from source:
-- **Bootable ISO:** [`dist/Novellium.iso`](file:///home/maidochka/Code/cosmos/Novellium/dist/Novellium.iso) (8.9 MiB).
+- **Bootable ISO:** [`dist/Novellium.iso`](dist/Novellium.iso) is an earlier build.
 - **Storage Disk Image:** [`disk`](file:///home/maidochka/Code/cosmos/Novellium/disk) (512 MiB raw Ext2 disk formatted for AHCI SATA) located in the project root directory alongside `Kernel.cs`.
   - When cloning from Git, unpack the compressed image:
     ```bash
@@ -62,6 +62,8 @@ PATH="$HOME/.dotnet/tools:$PATH" dotnet build
 ```
 Output ISO: `bin/Debug/net10.0/linux-x64/cosmos/Novellium.iso`
 
+In VS Code, the **Build x64** task publishes `output-x64/Novellium.iso`. Use the Cosmos extension to boot that image with the 512 MiB `disk` attached as AHCI.
+
 ### Run (QEMU)
 
 Launch Novellium with the AHCI SATA storage controller, the 512 MiB disk image, and the bootable ISO:
@@ -77,10 +79,10 @@ qemu-system-x86_64 \
     -device ahci,id=ahci \
     -drive id=disk,file=disk,format=raw,if=none \
     -device ide-hd,drive=disk,bus=ahci.0 \
-    -cdrom dist/Novellium.iso \
+    -cdrom bin/Debug/net10.0/linux-x64/cosmos/Novellium.iso \
     -boot d
 ```
 
 > **Display Fallback:** If SDL or OpenGL is not installed on your host, use `-display gtk` or omit the `-display` option.
 >
-> **Self-Built ISO:** Replace `-cdrom dist/Novellium.iso` with `-cdrom bin/Debug/net10.0/linux-x64/cosmos/Novellium.iso`.
+> Enter `test` at the Novellium prompt to run the integration suite.

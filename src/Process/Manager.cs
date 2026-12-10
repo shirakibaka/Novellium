@@ -16,7 +16,7 @@ public static class PManager
     private const int ErrCode = 1;
 
     private static readonly PInfo?[] Procs = new PInfo?[MaxProcesses];
-    private static readonly Dictionary<int, (int ParentPid, int Code)> ReapedExitCodes = new();
+    private static readonly (int ParentPid, int Code)[] ReapedExitCodes = new (int, int)[MaxProcesses];
     private static int NextPid = KernelPid + 1;
     private static int tableBusy;
 
@@ -96,7 +96,7 @@ public static class PManager
         using (LockTable())
         {
             Array.Clear(Procs, 0, Procs.Length);
-            ReapedExitCodes.Clear();
+            Array.Clear(ReapedExitCodes);
             NextPid = KernelPid + 1;
             Procs[KernelPid] = new PInfo
             {
@@ -117,9 +117,37 @@ public static class PManager
     public static int Start(string name, string[] args, Action<int, string[]> entry, int parentPid = KernelPid, bool isWaited = false, string? stdinText = null, bool captureStdout = false)
     {
         int pid = -1;
-        Thread thread;
-
         ReapOrphans();
+
+        PInfo process = new()
+        {
+            ParentPid = parentPid,
+            Name = name,
+            State = PState.Created,
+            IsWaited = isWaited,
+            StdinText = stdinText ?? "",
+            StdoutBuffer = captureStdout ? new StringBuilder() : null
+        };
+        Thread thread = new(() =>
+        {
+            _currentThreadPid = pid;
+            SetState(pid, PState.Running);
+            try
+            {
+                entry(pid, args);
+            }
+            catch (Exception ex)
+            {
+                OutputInfo.Error($"[PROCESS] PID: {pid} NAME: {name} error: {ex.Message}");
+                Exit(pid, ErrCode);
+            }
+            finally
+            {
+                Complete(process);
+            }
+        });
+        process.Thread = thread;
+
         using (LockTable())
         {
             for (int attempts = 0; attempts < MaxProcesses - KernelPid - 1; attempts++)
@@ -136,43 +164,11 @@ public static class PManager
 
             if (pid == -1) return -1;
 
-            ReapedExitCodes.Remove(pid);
-            string initialCwd = parentPid >= 0 && parentPid < MaxProcesses
+            ReapedExitCodes[pid] = default;
+            process.Pid = pid;
+            process.CurrentDirectory = parentPid >= 0 && parentPid < MaxProcesses
                 ? Procs[parentPid]?.CurrentDirectory ?? "/" : "/";
-
-            thread = new(() =>
-            {
-                _currentThreadPid = pid;
-                SetState(pid, PState.Running);
-                try
-                {
-                    entry(pid, args);
-                }
-                catch (Exception ex)
-                {
-                    OutputInfo.Error($"[PROCESS] PID: {pid} NAME: {name} error: {ex.Message}");
-                    Exit(pid, ErrCode);
-                }
-                finally
-                {
-                    Complete(pid);
-                }
-            });
-
-            Procs[pid] = new PInfo
-            {
-                Pid = pid,
-                ParentPid = parentPid,
-                Name = name,
-                State = PState.Created,
-                ExitCode = 0,
-                KillReq = false,
-                IsWaited = isWaited,
-                Thread = thread,
-                CurrentDirectory = initialCwd,
-                StdinText = stdinText ?? "",
-                StdoutBuffer = captureStdout ? new StringBuilder() : null
-            };
+            Procs[pid] = process;
         }
 
         try
@@ -214,7 +210,7 @@ public static class PManager
 
     public static void List()
     {
-        List<PInfo> snap = new();
+        List<PInfo> snap = new(MaxProcesses);
         using (LockTable())
         {
             for (int i = 0; i < MaxProcesses; i++)
@@ -241,9 +237,12 @@ public static class PManager
         }
     }
 
-    private static void Complete(int pid)
+    private static void Complete(PInfo process)
     {
-        List<int>? reparented = null;
+        int pid = process.Pid;
+        string output = process.StdoutBuffer?.ToString() ?? "";
+        Span<int> reparented = stackalloc int[MaxProcesses];
+        int reparentedCount = 0;
 
         using (LockTable())
         {
@@ -259,24 +258,20 @@ public static class PManager
                     if (Procs[j] != null && Procs[j]!.ParentPid == pid)
                     {
                         Procs[j]!.ParentPid = KernelPid;
-                        reparented ??= new();
-                        reparented.Add(j);
+                        reparented[reparentedCount++] = j;
                     }
                 }
 
-                p.OutputBuffer = p.StdoutBuffer?.ToString() ?? "";
+                p.OutputBuffer = output;
                 p.StdoutBuffer = null;
                 p.ExitCode = p.RequestedExitCode ?? (p.KillReq ? KillCode : 0);
                 p.State = PState.Zombie;
             }
         }
 
-        if (reparented != null)
+        foreach (int childPid in reparented[..reparentedCount])
         {
-            foreach (int childPid in reparented)
-            {
-                try { JManager.Remove(childPid, out _); } catch { }
-            }
+            try { JManager.Remove(childPid, out _); } catch { }
         }
     }
 
@@ -316,7 +311,7 @@ public static class PManager
         if (!AutomaticOrphanReaping && !force) return 0;
 
         int count = 0;
-        List<int>? reaped = null;
+        Span<int> reaped = stackalloc int[MaxProcesses];
 
         using (LockTable())
         {
@@ -325,21 +320,16 @@ public static class PManager
                 PInfo? p = Procs[i];
                 if (p != null && p.Pid != KernelPid && p.ParentPid == KernelPid && p.State == PState.Zombie && !p.IsWaited)
                 {
-                    reaped ??= new();
-                    reaped.Add(p.Pid);
+                    reaped[count++] = p.Pid;
                     ReapedExitCodes[p.Pid] = (KernelPid, p.ExitCode);
                     Procs[i] = null;
-                    count++;
                 }
             }
         }
 
-        if (reaped != null)
+        foreach (int pid in reaped[..count])
         {
-            foreach (int pid in reaped)
-            {
-                try { JManager.Remove(pid, out _); } catch { }
-            }
+            try { JManager.Remove(pid, out _); } catch { }
         }
 
         return count;
@@ -392,6 +382,7 @@ public static class PManager
     {
         exitCode = 0;
         output = string.Empty;
+        if (pid <= KernelPid || pid >= MaxProcesses) return false;
         int checkPid = callerPid != 0 ? callerPid : parentPid;
 
         SetWaited(pid, true);
@@ -404,14 +395,15 @@ public static class PManager
 
                 using (LockTable())
                 {
-                    PInfo? process = pid >= 0 && pid < MaxProcesses ? Procs[pid] : null;
+                    PInfo? process = Procs[pid];
                     if (process == null)
                     {
-                        if (!ReapedExitCodes.TryGetValue(pid, out var reaped) || reaped.ParentPid != parentPid)
+                        var reaped = ReapedExitCodes[pid];
+                        if (reaped.ParentPid == 0 || reaped.ParentPid != parentPid)
                             return false;
 
                         exitCode = reaped.Code;
-                        ReapedExitCodes.Remove(pid);
+                        ReapedExitCodes[pid] = default;
                         return true;
                     }
 

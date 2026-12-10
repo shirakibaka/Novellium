@@ -16,7 +16,7 @@ public static class Test
     public static void Help()
     {
         Output.WriteLine("Usage: test", ConsoleColor.White);
-        Output.WriteLine("Run Novellium unified master integration test suite.", ConsoleColor.Gray);
+        Output.WriteLine("Run the Novellium integration test suite in the foreground.", ConsoleColor.Gray);
         Output.WriteLine();
         Output.WriteLine("Options:", ConsoleColor.White);
         Output.WriteLine("  -h, --help    display this help and exit", ConsoleColor.Gray);
