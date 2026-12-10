@@ -77,9 +77,21 @@
       }
     },
     {
+      "label": "Prepare Ext2 disk",
+      "type": "process",
+      "command": "bash",
+      "args": [
+        "-ec",
+        "if [[ ! -e disk ]]; then tmp=$(mktemp .disk.XXXXXXXX); trap 'rm -f -- \"$tmp\"' EXIT; gzip -dc -- disk.gz > \"$tmp\"; [[ $(stat -c %s -- \"$tmp\") == 536870912 ]]; ln -T -- \"$tmp\" disk || [[ -f disk ]]; fi; if [[ ! -f disk || $(stat -Lc %s -- disk) != 536870912 ]]; then echo 'Expected a 512 MiB Ext2 image at ./disk' >&2; exit 1; fi"
+      ],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
       "label": "Run QEMU x64",
-      "type": "shell",
-      "dependsOn": "Build x64",
+      "type": "process",
+      "dependsOn": ["Build x64", "Prepare Ext2 disk"],
+      "options": { "cwd": "${workspaceFolder}" },
       "command": "qemu-system-x86_64",
       "args": [
         "-M", "pc",
@@ -87,6 +99,9 @@
         "-m", "512M",
         "-serial", "stdio",
         "-cdrom", "${workspaceFolder}/output-x64/Novellium.iso",
+        "-device", "ahci,id=ahci",
+        "-drive", "id=disk,file=disk,format=raw,if=none",
+        "-device", "ide-hd,drive=disk,bus=ahci.0",
         "-vga", "std",
         "-no-reboot",
         "-no-shutdown"
@@ -122,13 +137,14 @@
     },
     {
       "label": "Debug QEMU x64",
-      "dependsOn": "Build x64",
-      "dependsOrder": "sequence",
-      "type": "shell",
+      "dependsOn": ["Build x64", "Prepare Ext2 disk"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "type": "process",
       "command": "bash",
       "args": [
         "-c",
-        "qemu-system-x86_64 -M pc -cpu qemu64 -m 512M -serial stdio -cdrom ${workspaceFolder}/output-x64/Novellium.iso -vga std -s -S -no-reboot -no-shutdown & sleep 1 && echo QEMU-DEBUG-READY && wait"
+        "qemu-system-x86_64 -M pc -cpu qemu64 -m 512M -serial stdio -cdrom \"$1\" -device ahci,id=ahci -drive id=disk,file=disk,format=raw,if=none -device ide-hd,drive=disk,bus=ahci.0 -vga std -gdb tcp:127.0.0.1:1234 -S -no-reboot -no-shutdown & pid=$!; trap 'kill \"$pid\" 2>/dev/null' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; sleep 1; if kill -0 \"$pid\" 2>/dev/null; then echo QEMU-DEBUG-READY; fi; wait \"$pid\"",
+        "bash", "${workspaceFolder}/output-x64/Novellium.iso"
       ],
       "isBackground": true,
       "problemMatcher": {
@@ -139,7 +155,12 @@
           "beginsPattern": "^qemu",
           "endsPattern": "QEMU-DEBUG-READY"
         },
-        "pattern": { "regexp": ".*" }
+        "pattern": {
+          "kind": "file",
+          "regexp": "^(qemu-system-x86_64): (.+)$",
+          "file": 1,
+          "message": 2
+        }
       },
       "presentation": {
         "reveal": "always",
