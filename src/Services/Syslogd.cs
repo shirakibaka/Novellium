@@ -5,6 +5,7 @@ using System.Text;
 using System.Threading;
 using Cosmos.Kernel.HAL.Vfs;
 using Cosmos.Kernel.System.Vfs;
+using Novellium.IO.Cache;
 using Novellium.Process;
 
 namespace Novellium.Services;
@@ -45,6 +46,8 @@ public static class Syslogd
 {
     public const string LogFilePath = "/var/log/syslog";
     private const int MaxRing = 200;
+    private const int MaxQueuedEntries = 500;
+    private const int MaxBatchEntries = 32;
 
     private static bool _pauseDiskFlushing = false;
     private static readonly object FlushLock = new();
@@ -72,6 +75,11 @@ public static class Syslogd
     private static readonly Queue<LogEntry> Queue = new();
     private static readonly List<LogEntry> Ring = new();
 
+    // The active batch survives failed opens, partial writes and failed flushes.
+    // These fields are accessed only under FlushLock.
+    private static byte[]? _pendingBytes;
+    private static int _pendingOffset;
+
     public static int Pid { get; private set; } = -1;
 
     public static bool IsRunning
@@ -96,6 +104,7 @@ public static class Syslogd
         var entry = new LogEntry(DateTime.UtcNow, level, facility, msg);
         lock (Lock)
         {
+            if (Queue.Count == MaxQueuedEntries) Queue.Dequeue();
             Queue.Enqueue(entry);
             if (Ring.Count >= MaxRing) Ring.RemoveAt(0);
             Ring.Add(entry);
@@ -114,7 +123,6 @@ public static class Syslogd
 
     public static void Run(int pid, string[] args)
     {
-        EnsureLogFile();
         while (!PManager.IsKillReq(pid))
         {
             FlushQueue();
@@ -123,76 +131,68 @@ public static class Syslogd
         FlushQueue();
     }
 
-    private static void EnsureLogFile()
+    private static bool EnsureLogFile()
     {
-        if (PauseDiskFlushing) return;
-        lock (FlushLock)
+        if (VfsManager.TryStat(LogFilePath, out var file)) return !file.IsDirectory;
+        if (!VfsManager.TryStat("/var/log", out var directory) || !directory.IsDirectory)
         {
-            if (PauseDiskFlushing) return;
-            EnsureLogFileInternal();
+            VfsManager.TryCreateDirectory("/var", (VfsMode)493);
+            VfsManager.TryCreateDirectory("/var/log", (VfsMode)493);
         }
-    }
-
-    private static void EnsureLogFileInternal()
-    {
-        try
-        {
-            if (!VfsManager.TryStat(LogFilePath, out _))
-            {
-                if (!VfsManager.TryStat("/var/log", out var stat) || !stat.IsDirectory)
-                {
-                    VfsManager.TryCreateDirectory("/var", (VfsMode)493);
-                    VfsManager.TryCreateDirectory("/var/log", (VfsMode)493);
-                }
-                VfsManager.TryCreateFile(LogFilePath, (VfsMode)420);
-            }
-        }
-        catch { }
+        return VfsManager.TryCreateFile(LogFilePath, (VfsMode)420);
     }
 
     private static void FlushQueue()
     {
-        if (PauseDiskFlushing) return;
-
         lock (FlushLock)
         {
             if (PauseDiskFlushing) return;
 
-            List<LogEntry> entries;
-            lock (Lock)
-            {
-                if (Queue.Count == 0) return;
-                entries = new(Queue.Count);
-                while (Queue.Count > 0) entries.Add(Queue.Dequeue());
-            }
-
-            if (entries.Count == 0) return;
-
             try
             {
-                EnsureLogFileInternal();
-                if (VfsManager.TryOpenFile(LogFilePath, out var handle) && handle != null)
+                if (_pendingBytes == null)
                 {
-                    using (handle)
-                    {
-                        handle.TrySeek(0, SeekWhence.End);
-                        var sb = new StringBuilder();
-                        foreach (var e in entries) sb.AppendLine(e.ToString());
-                        byte[] bytes = Encoding.UTF8.GetBytes(sb.ToString());
-                        handle.Write(bytes);
-                        handle.TryFlush();
-                    }
-                }
-                else
-                {
+                    List<LogEntry> entries;
                     lock (Lock)
                     {
-                        for (int i = entries.Count - 1; i >= 0; i--)
-                            if (Queue.Count < 500) Queue.Enqueue(entries[i]);
+                        if (Queue.Count == 0) return;
+                        int count = Math.Min(Queue.Count, MaxBatchEntries);
+                        entries = new(count);
+                        for (int i = 0; i < count; i++) entries.Add(Queue.Dequeue());
+                    }
+
+                    var text = new StringBuilder();
+                    foreach (var entry in entries) text.AppendLine(entry.ToString());
+                    _pendingBytes = Encoding.UTF8.GetBytes(text.ToString());
+                    _pendingOffset = 0;
+                }
+
+                lock (VfsCacheEngine.FileAccessLock)
+                {
+                    if (!EnsureLogFile() || !VfsManager.TryOpenFile(LogFilePath, out var handle) || handle == null)
+                        return;
+
+                    using (handle)
+                    {
+                        if (_pendingOffset < _pendingBytes.Length)
+                        {
+                            if (!handle.TrySeek(0, SeekWhence.End)) return;
+                            VfsCacheEngine.Invalidate(LogFilePath);
+                            long written = handle.Write(_pendingBytes.AsSpan(_pendingOffset));
+                            if (written <= 0) return;
+                            _pendingOffset += (int)written;
+                        }
+
+                        if (!handle.TryFlush() || _pendingOffset < _pendingBytes.Length) return;
+                        _pendingBytes = null;
                     }
                 }
             }
-            catch { }
+            catch
+            {
+                // Retry the pending bytes on the next pass. Logging the failure here
+                // would feed another entry into the queue that cannot be written.
+            }
         }
     }
 }
