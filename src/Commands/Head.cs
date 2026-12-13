@@ -35,7 +35,12 @@ public static class Head
 
         if (files.Count == 0 || (files.Count == 1 && files[0] == "-"))
         {
-            PrintHead(Output.GetStdin(), count);
+            if (TextPipe.Input is { } pipe)
+            {
+                if (count <= 0) pipe.Closed = true;
+                else pipe.Lines(line => { Output.WriteLine(line); return --count > 0; });
+            }
+            else PrintHead(Output.GetStdin(), count);
             return;
         }
 

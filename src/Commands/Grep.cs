@@ -45,6 +45,22 @@ public static class Grep
 
         if (files.Count == 0 || (files.Count == 1 && files[0] == "-"))
         {
+            if (TextPipe.Input is { } pipe)
+            {
+                int number = 0;
+                bool matched = false;
+                pipe.Lines(line =>
+                {
+                    number++;
+                    if (line.Contains(pattern, comp) != invert)
+                    {
+                        matched = true;
+                        Output.WriteLine(lineNum ? $"{number}:{line}" : line);
+                    }
+                    return true;
+                }, () => pipe.Status = matched ? 0 : 1);
+                return;
+            }
             string stdin = Output.GetStdin();
             if (!ProcessText(stdin, pattern, comp, invert, lineNum, prefix: null)) PManager.Exit(pid, 1);
             return;

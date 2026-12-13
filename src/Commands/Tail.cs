@@ -35,7 +35,18 @@ public static class Tail
 
         if (files.Count == 0 || (files.Count == 1 && files[0] == "-"))
         {
-            PrintTail(Output.GetStdin(), count);
+            if (TextPipe.Input is { } pipe)
+            {
+                if (count <= 0) { pipe.Closed = true; return; }
+                var recent = new Queue<string>();
+                pipe.Lines(line =>
+                {
+                    if (recent.Count == count) recent.Dequeue();
+                    recent.Enqueue(line);
+                    return true;
+                }, () => { foreach (string line in recent) Output.WriteLine(line); });
+            }
+            else PrintTail(Output.GetStdin(), count);
             return;
         }
 

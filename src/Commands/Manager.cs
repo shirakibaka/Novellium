@@ -70,167 +70,48 @@ public static class CManager
         }
     }
 
-    public static string[] SplitArgs(string input)
-    {
-        var args = new List<string>();
-        var current = new StringBuilder();
-        bool inDouble = false, inSingle = false;
-        bool tokenActive = false;
-
-        for (int i = 0; i < input.Length; i++)
-        {
-            char c = input[i];
-            if (c == '"' && !inSingle)
-            {
-                inDouble = !inDouble;
-                tokenActive = true;
-            }
-            else if (c == '\'' && !inDouble)
-            {
-                inSingle = !inSingle;
-                tokenActive = true;
-            }
-            else if (char.IsWhiteSpace(c) && !inDouble && !inSingle)
-            {
-                if (tokenActive)
-                {
-                    args.Add(current.ToString());
-                    current.Clear();
-                    tokenActive = false;
-                }
-            }
-            else
-            {
-                current.Append(c);
-                tokenActive = true;
-            }
-        }
-        if (tokenActive) args.Add(current.ToString());
-        return args.ToArray();
-    }
-
-    private struct CmdStatement
-    {
-        public string Text;
-        public string Operator;
-    }
+    public static string[] SplitArgs(string input) => ShellParser.Words(input);
 
     public static int Execute(string input, int parentPid)
     {
-        int status = 0;
-        string previousOperator = "";
-
-        List<CmdStatement> statements = ParseStatements(input, out bool complete);
-        if (!complete)
+        string? error = ShellParser.Parse(input, out var commands);
+        if (error != null)
         {
-            Output.WriteLine("novsh: unclosed quote", ConsoleColor.Red);
+            Output.WriteLine($"novsh: {error}", ConsoleColor.Red);
             return 2;
         }
-
-        foreach (CmdStatement statement in statements)
+        int status = 0;
+        bool conditional = false;
+        foreach (var command in commands)
         {
-            if (string.IsNullOrWhiteSpace(statement.Text)) continue;
-            if (previousOperator != "&&" || status == 0)
-            {
-                if (statement.Operator == "&")
-                {
-                    status = StartBackgroundJob(statement.Text, parentPid);
-                }
-                else
-                {
-                    status = ExecutePipeline(statement.Text, parentPid);
-                }
-            }
-
-            previousOperator = statement.Operator;
+            if (!conditional || status == 0)
+                status = command.Operator == "&" ? StartBackgroundJob(command, parentPid)
+                    : ExecutePipeline(command, parentPid);
+            conditional = command.Operator == "&&";
         }
-
         return status;
     }
 
-    private static List<CmdStatement> ParseStatements(string input, out bool complete)
+    private static int StartBackgroundJob(Pipeline pipeline, int parentPid)
     {
-        var list = new List<CmdStatement>();
-        var sb = new StringBuilder();
-        bool inDouble = false, inSingle = false;
-
-        for (int i = 0; i < input.Length; i++)
+        foreach (var stage in pipeline.Stages)
         {
-            char c = input[i];
-            if (c == '"' && !inSingle) { inDouble = !inDouble; sb.Append(c); }
-            else if (c == '\'' && !inDouble) { inSingle = !inSingle; sb.Append(c); }
-            else if (!inDouble && !inSingle)
-            {
-                if (c == '&')
-                {
-                    if (i + 1 < input.Length && input[i + 1] == '&')
-                    {
-                        list.Add(new CmdStatement { Text = sb.ToString().Trim(), Operator = "&&" });
-                        sb.Clear();
-                        i++;
-                    }
-                    else
-                    {
-                        list.Add(new CmdStatement { Text = sb.ToString().Trim(), Operator = "&" });
-                        sb.Clear();
-                    }
-                }
-                else if (c == ';')
-                {
-                    list.Add(new CmdStatement { Text = sb.ToString().Trim(), Operator = ";" });
-                    sb.Clear();
-                }
-                else
-                {
-                    sb.Append(c);
-                }
-            }
-            else
-            {
-                sb.Append(c);
-            }
-        }
-
-        string remaining = sb.ToString().Trim();
-        if (remaining.Length > 0)
-        {
-            list.Add(new CmdStatement { Text = remaining, Operator = "" });
-        }
-
-        complete = !inDouble && !inSingle;
-        return list;
-    }
-
-    private static int StartBackgroundJob(string input, int parentPid)
-    {
-        // The integration suite pauses services and captures output across the shell.
-        var stages = SplitPipeline(input);
-        foreach (string stage in stages)
-        {
-            ParseRedirection(stage, out string command, out _, out _, out _);
-            string[] args = SplitArgs(command);
-            if (args.Length != 0 && CmdRegistry.Get(args[0]) is { Name: "test" } entry && !IsHelpRequest(entry, args))
+            if (CmdRegistry.Get(stage.Args[0]) is { Name: "test" } entry && !IsHelpRequest(entry, stage.Args))
             {
                 Output.WriteLine("test: run the test suite in the foreground.", ConsoleColor.Yellow);
                 return 2;
             }
         }
-
-        // A standalone external command already has its own process.
-        ParseRedirection(input, out string text, out var source, out var destination, out _);
-        string[] argv = SplitArgs(text);
+        var first = pipeline.Stages[0];
+        string input = pipeline.Text;
         int pid;
-        if (stages.Count == 1 && source == null && destination == null && argv.Length > 0 &&
-            CmdRegistry.Get(argv[0]) is { IsBuiltin: false } commandEntry)
-        {
-            pid = PManager.Start(commandEntry.Name, argv,
+        if (pipeline.Stages.Count == 1 && first.Input == null && first.Output == null &&
+            CmdRegistry.Get(first.Args[0]) is { IsBuiltin: false } commandEntry)
+            pid = PManager.Start(commandEntry.Name, first.Args,
                 (child, arguments) => RunCommand(commandEntry, child, arguments), parentPid);
-        }
         else
-        {
             pid = PManager.Start(input, [], (child, _) =>
-                PManager.Exit(child, ExecutePipeline(input, child)), parentPid);
-        }
+                PManager.Exit(child, ExecutePipeline(pipeline, child)), parentPid);
         if (pid <= 0)
         {
             Output.WriteLine("novsh: cannot start background job", ConsoleColor.Red);
@@ -241,14 +122,11 @@ public static class CManager
         return 0;
     }
 
-    private static int ExecutePipeline(string input, int parentPid)
+    private static int ExecutePipeline(Pipeline pipeline, int parentPid)
     {
-        List<string> stages = SplitPipeline(input);
-        if (stages.Exists(string.IsNullOrWhiteSpace))
-        {
-            Output.WriteLine("novsh: empty pipeline stage", ConsoleColor.Red);
-            return 2;
-        }
+        var stages = pipeline.Stages;
+        if (stages.Count > 1 && CanStream(stages))
+            return StreamPipeline(stages, parentPid);
 
         string? stdin = null;
         int status = 0;
@@ -260,10 +138,11 @@ public static class CManager
         return status;
     }
 
-    private static int ExecuteStage(string stage, int parentPid, string? stdin, bool pipeOutput, out string? nextInput)
+    private static int ExecuteStage(Stage stage, int parentPid, string? stdin, bool pipeOutput, out string? nextInput)
     {
         nextInput = "";
-        ParseRedirection(stage, out string command, out string? inFile, out string? outFile, out bool append);
+        string? inFile = stage.Input, outFile = stage.Output;
+        bool append = stage.Append;
         if (inFile != null)
         {
             string path = ResolvePath(inFile);
@@ -275,7 +154,7 @@ public static class CManager
             stdin = ReadFileText(path);
         }
 
-        string[] args = SplitArgs(command);
+        string[] args = stage.Args;
         if (args.Length == 0) return 2;
 
         CmdEntry? entry = CmdRegistry.Get(args[0]);
@@ -349,75 +228,76 @@ public static class CManager
             entry.Handler(pid, args);
     }
 
-    private static List<string> SplitPipeline(string input)
+    // Keep parent-mutating builtins and intermediate redirects on the sequential path.
+    // Downstream commands must be stdin filters with no separate file operands.
+    private static bool CanStream(List<Stage> stages)
     {
-        var stages = new List<string>();
-        var current = new StringBuilder();
-        bool inDouble = false, inSingle = false;
-
-        for (int i = 0; i < input.Length; i++)
+        for (int i = 0; i < stages.Count; i++)
         {
-            char c = input[i];
-            if (c == '"' && !inSingle) { inDouble = !inDouble; current.Append(c); }
-            else if (c == '\'' && !inDouble) { inSingle = !inSingle; current.Append(c); }
-            else if (c == '|' && !inDouble && !inSingle)
+            var stage = stages[i];
+            if (stage.Input != null || (stage.Output != null && i != stages.Count - 1)) return false;
+            var args = stage.Args;
+            if (i == 0)
             {
-                stages.Add(current.ToString().Trim());
-                current.Clear();
+                if (args[0] is not ("cat" or "echo" or "grep" or "head" or "tail" or "ls" or "find" or "tree")) return false;
+                continue;
             }
-            else current.Append(c);
+            if (args[0] is not ("grep" or "head" or "tail" or "wc")) return false;
+            if (args.Length == 2 && args[1] is "-h" or "--help") return false;
+            int operands = 0;
+            for (int j = 1; j < args.Length; j++)
+            {
+                if (args[0] is "head" or "tail" && args[j] == "-n" && j + 1 < args.Length &&
+                    int.TryParse(args[j + 1], out _)) { j++; continue; }
+                if (!args[j].StartsWith('-') || args[j] == "-") operands++;
+            }
+            if (operands != (args[0] == "grep" ? 1 : 0)) return false;
         }
-        stages.Add(current.ToString().Trim());
-        return stages;
+        return true;
     }
 
-    private static void ParseRedirection(string cmdStr, out string cleanCmd, out string? inFile, out string? outFile, out bool append)
+    private static int StreamPipeline(List<Stage> stages, int parent)
     {
-        inFile = null;
-        outFile = null;
-        append = false;
-
-        var sb = new StringBuilder();
-        bool inDouble = false, inSingle = false;
-
-        for (int i = 0; i < cmdStr.Length; i++)
+        int last = stages.Count - 1;
+        var pipes = new TextPipe[last];
+        string? target = stages[last].Output;
+        int pid = PManager.Start("pipeline", [], (child, _) =>
         {
-            char c = cmdStr[i];
-            if (c == '"' && !inSingle) { inDouble = !inDouble; sb.Append(c); }
-            else if (c == '\'' && !inDouble) { inSingle = !inSingle; sb.Append(c); }
-            else if (c == '>' && !inDouble && !inSingle)
+            try
             {
-                append = (i + 1 < cmdStr.Length && cmdStr[i + 1] == '>');
-                int start = append ? i + 2 : i + 1;
-                outFile = ReadToken(cmdStr, ref start);
-                i = start - 1;
+                // Register consumers in reverse, then let the source drive them.
+                TextPipe? next = null;
+                for (int i = last; i > 0; i--)
+                {
+                    var pipe = pipes[i - 1] = new TextPipe(next);
+                    TextPipe.Input = pipe;
+                    TextPipe.Output = next;
+                    var stage = stages[i];
+                    RunCommand(CmdRegistry.Get(stage.Args[0])!, child, stage.Args);
+                    if (pipe.Consume == null && !pipe.Closed)
+                    {
+                        PManager.Exit(child, 1);
+                        return;
+                    }
+                    next = pipe;
+                }
+                TextPipe.Input = null;
+                TextPipe.Output = next;
+                var source = stages[0];
+                if (!pipes[0].Stopped)
+                    RunCommand(CmdRegistry.Get(source.Args[0])!, child, source.Args);
+                foreach (var pipe in pipes) pipe.Complete();
+                PManager.Exit(child, PManager.IsKillReq(child) ? 137 : pipes[last - 1].Status);
             }
-            else if (c == '<' && !inDouble && !inSingle)
-            {
-                int start = i + 1;
-                inFile = ReadToken(cmdStr, ref start);
-                i = start - 1;
-            }
-            else sb.Append(c);
-        }
-
-        cleanCmd = sb.ToString().Trim();
-    }
-
-    private static string ReadToken(string str, ref int index)
-    {
-        while (index < str.Length && char.IsWhiteSpace(str[index])) index++;
-        var sb = new StringBuilder();
-        bool inDouble = false, inSingle = false;
-        while (index < str.Length)
+            finally { TextPipe.Input = TextPipe.Output = null; }
+        }, parent, isWaited: true, captureStdout: target != null);
+        if (pid <= 0 || !PManager.Wait(parent, pid, out int status, out string result, forwardKill: true)) return 1;
+        if (PManager.IsKillReq(parent) || status == 137) return 137;
+        if (target != null && !WriteFileText(target, result, stages[last].Append))
         {
-            char c = str[index];
-            if (c == '"' && !inSingle) inDouble = !inDouble;
-            else if (c == '\'' && !inDouble) inSingle = !inSingle;
-            else if ((char.IsWhiteSpace(c) || c == '>' || c == '<' || c == '|') && !inDouble && !inSingle) break;
-            else sb.Append(c);
-            index++;
+            Output.WriteLine($"novsh: cannot write '{target}'", ConsoleColor.Red);
+            return 1;
         }
-        return sb.ToString().Trim('"', '\'');
+        return status;
     }
 }

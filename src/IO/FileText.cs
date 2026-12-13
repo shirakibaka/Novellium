@@ -9,7 +9,7 @@ internal static class FileText
     private const int Size = VfsCacheEngine.PageSize;
 
     internal static bool Chunks(string path, Action<string> consume) =>
-        VfsCacheEngine.Read(path, pages => Decode(pages, 0, chunk => { consume(chunk); return true; }));
+        VfsCacheEngine.Read(path, pages => Decode(pages, 0, chunk => { consume(chunk); return TextPipe.Output?.Stopped != true; }));
 
     private static bool Decode(VfsCacheEngine.Pages pages, long start, Func<string, bool> consume)
     {
@@ -57,7 +57,7 @@ internal static class FileText
                     pending.Append(chunk, from, j - from);
                     emit(pending.ToString().TrimEnd('\r'));
                     pending.Clear();
-                    if (--limit == 0) return false;
+                    if (--limit == 0 || TextPipe.Output?.Stopped == true) return false;
                     from = j + 1;
                 }
                 pending.Append(chunk, from, chunk.Length - from);

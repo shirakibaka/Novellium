@@ -599,6 +599,21 @@ public static class MainTest
             return direct && ok;
         });
 
+        Check(Exec("echo hi |") == 2 && Exec("echo hi &&") == 2 && Exec("echo >") == 2,
+            "Reject incomplete operators before execution");
+        Check(Exec("echo 'a;b&&c|d' > '/tmp/quoted target'") == 0 &&
+            CManager.ReadFileText("/tmp/quoted target").Trim() == "a;b&&c|d", "Quoted operators and target");
+        Exec("rm '/tmp/quoted target'");
+        string big = "/tmp/pipe-long";
+        string sink = "/tmp/pipe-result";
+        string data = "hit first\n" + new string('x', 24000) + "\nhit last\n";
+        Check("Write multi-page pipe input", () => CManager.WriteFileText(big, data, false));
+        Check("Early pipe close stops upstream reading", () =>
+            Exec($"cat {big} | head -n 1 > {sink}") == 0 && CManager.ReadFileText(sink).Trim() == "hit first");
+        Check(Exec($"cat {big} | grep hit | tail -n 1 > {sink}") == 0 &&
+            CManager.ReadFileText(sink).Trim() == "hit last", "Three stages process multiple pages and drain EOF");
+        Exec($"rm -f {big} {sink}");
+
         string quoted = "/tmp/quoted_pipe.txt";
         Check(Exec($"""echo "alpha beta|gamma" | grep "alpha beta|gamma" > {quoted}""") == 0 &&
             CManager.ReadFileText(quoted).Trim() == "alpha beta|gamma", "Quoted arguments and operators in a pipeline");

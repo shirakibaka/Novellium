@@ -81,6 +81,7 @@ public static class Output
 
     public static void Write(string text)
     {
+        if (TextPipe.Output is { } pipe) { pipe.Write(text); return; }
         PInfo? proc = PManager.Get(PManager.CurrentPid);
         if (proc?.StdoutBuffer != null)
         {
@@ -97,6 +98,7 @@ public static class Output
 
     public static void WriteLine(string text)
     {
+        if (TextPipe.Output is { } pipe) { pipe.Write(text); pipe.Write("\n"); return; }
         PInfo? proc = PManager.Get(PManager.CurrentPid);
         if (proc?.StdoutBuffer != null)
         {
@@ -113,6 +115,7 @@ public static class Output
 
     public static void WriteLine()
     {
+        if (TextPipe.Output is { } pipe) { pipe.Write("\n"); return; }
         PInfo? proc = PManager.Get(PManager.CurrentPid);
         if (proc?.StdoutBuffer != null)
         {
@@ -129,6 +132,7 @@ public static class Output
 
     public static void Write(string text, ConsoleColor color)
     {
+        if (TextPipe.Output is { } pipe) { pipe.Write(text); return; }
         PInfo? proc = PManager.Get(PManager.CurrentPid);
         if (proc?.StdoutBuffer != null)
         {
@@ -151,6 +155,7 @@ public static class Output
 
     public static void WriteLine(string text, ConsoleColor color)
     {
+        if (TextPipe.Output is { } pipe) { pipe.Write(text); pipe.Write("\n"); return; }
         PInfo? proc = PManager.Get(PManager.CurrentPid);
         if (proc?.StdoutBuffer != null)
         {
@@ -190,7 +195,7 @@ public static class Output
     public static void WriteTag(string tag, ConsoleColor tagColor, string text, ConsoleColor? textColor = null)
     {
         PInfo? proc = PManager.Get(PManager.CurrentPid);
-        if (proc?.StdoutBuffer != null)
+        if (TextPipe.Output != null || proc?.StdoutBuffer != null)
         {
             Write($"[{tag}] {text}\n");
             return;

@@ -37,7 +37,24 @@ public static class Wc
 
         if (files.Count == 0 || (files.Count == 1 && files[0] == "-"))
         {
-            CountAndPrint(Output.GetStdin(), label: null, linesOnly, wordsOnly, bytesOnly);
+            if (TextPipe.Input is { } pipe)
+            {
+                var totals = new Counts();
+                long bytes = 0;
+                var encoder = Encoding.UTF8.GetEncoder();
+                byte[] buffer = new byte[Encoding.UTF8.GetMaxByteCount(8192)];
+                pipe.Consume = chunk =>
+                {
+                    totals.Add(chunk);
+                    bytes += encoder.GetBytes(chunk.AsSpan(), buffer, false);
+                };
+                pipe.Finish = () =>
+                {
+                    bytes += encoder.GetBytes(ReadOnlySpan<char>.Empty, buffer, true);
+                    PrintCounts(totals.Lines, totals.Words, bytes, null, linesOnly, wordsOnly, bytesOnly);
+                };
+            }
+            else CountAndPrint(Output.GetStdin(), label: null, linesOnly, wordsOnly, bytesOnly);
             return;
         }
 
