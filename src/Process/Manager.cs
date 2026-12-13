@@ -19,6 +19,7 @@ public static class PManager
     private static readonly (int ParentPid, int Code)[] ReapedExitCodes = new (int, int)[MaxProcesses];
     private static int NextPid = KernelPid + 1;
     private static int tableBusy;
+    private static volatile bool reapPending;
 
     // Cosmos can leave a contended managed Monitor waiter blocked. Keep table
     // sections short and retry after yielding instead of blocking in Monitor.
@@ -97,6 +98,7 @@ public static class PManager
         {
             Array.Clear(Procs, 0, Procs.Length);
             Array.Clear(ReapedExitCodes);
+            reapPending = false;
             NextPid = KernelPid + 1;
             Procs[KernelPid] = new PInfo
             {
@@ -258,6 +260,8 @@ public static class PManager
                     if (Procs[j] != null && Procs[j]!.ParentPid == pid)
                     {
                         Procs[j]!.ParentPid = KernelPid;
+                        Procs[j]!.IsWaited = false;
+                        reapPending = true;
                         reparented[reparentedCount++] = j;
                     }
                 }
@@ -266,6 +270,7 @@ public static class PManager
                 p.StdoutBuffer = null;
                 p.ExitCode = p.RequestedExitCode ?? (p.KillReq ? KillCode : 0);
                 p.State = PState.Zombie;
+                if (p.ParentPid == KernelPid && !p.IsWaited) reapPending = true;
             }
         }
 
@@ -294,7 +299,7 @@ public static class PManager
             if (pid >= 0 && pid < MaxProcesses && Procs[pid] != null)
             {
                 PInfo p = Procs[pid]!;
-                if (p.ParentPid == parentPid && p.State == PState.Zombie)
+                if (p.ParentPid == parentPid && !p.WaitActive && p.State == PState.Zombie)
                 {
                     exitCode = p.ExitCode;
                     if (keepStatus) ReapedExitCodes[pid] = (parentPid, exitCode);
@@ -308,13 +313,14 @@ public static class PManager
 
     public static int ReapOrphans(bool force = false)
     {
-        if (!AutomaticOrphanReaping && !force) return 0;
+        if (!force && (!AutomaticOrphanReaping || !reapPending)) return 0;
 
         int count = 0;
         Span<int> reaped = stackalloc int[MaxProcesses];
 
         using (LockTable())
         {
+            reapPending = false;
             for (int i = 0; i < MaxProcesses; i++)
             {
                 PInfo? p = Procs[i];
@@ -333,17 +339,6 @@ public static class PManager
         }
 
         return count;
-    }
-
-    public static void SetWaited(int pid, bool isWaited)
-    {
-        using (LockTable())
-        {
-            if (pid >= 0 && pid < MaxProcesses && Procs[pid] != null)
-            {
-                Procs[pid]!.IsWaited = isWaited;
-            }
-        }
     }
 
     public static bool Kill(int pid)
@@ -385,48 +380,68 @@ public static class PManager
         if (pid <= KernelPid || pid >= MaxProcesses) return false;
         int checkPid = callerPid != 0 ? callerPid : parentPid;
 
-        SetWaited(pid, true);
+        PInfo? process;
+        PInfo? caller;
+        using (LockTable())
+        {
+            process = Procs[pid];
+            if (process == null)
+            {
+                var reaped = ReapedExitCodes[pid];
+                if (reaped.ParentPid == 0 || reaped.ParentPid != parentPid) return false;
+                exitCode = reaped.Code;
+                ReapedExitCodes[pid] = default;
+                return true;
+            }
+            if (process.ParentPid != parentPid || process.WaitActive) return false;
+            caller = checkPid > 0 && checkPid < MaxProcesses ? Procs[checkPid] : null;
+            process.WaitActive = true;
+            process.IsWaited = true;
+        }
+
         try
         {
-            long startTick = Environment.TickCount64;
-            while (timeoutMs < 0 || (Environment.TickCount64 - startTick) < timeoutMs)
+            long start = Environment.TickCount64;
+            int delay = 1;
+            while (true)
             {
-                bool cancelled = checkPid > 0 && IsKillReq(checkPid);
-                if (cancelled && !forwardKill) return false;
-
-                using (LockTable())
+                // Poll the original object, never a new occupant of the same PID.
+                if (process.ParentPid != parentPid) return false;
+                if (caller?.KillReq == true)
                 {
-                    PInfo? process = Procs[pid];
-                    if (process == null)
+                    if (!forwardKill) return false;
+                    process.KillReq = true;
+                }
+                if (process.State == PState.Zombie)
+                {
+                    using (LockTable())
                     {
-                        var reaped = ReapedExitCodes[pid];
-                        if (reaped.ParentPid == 0 || reaped.ParentPid != parentPid)
-                            return false;
-
-                        exitCode = reaped.Code;
-                        ReapedExitCodes[pid] = default;
-                        return true;
-                    }
-
-                    if (process.ParentPid != parentPid) return false;
-                    // A job owns its stage until it exits, even after cancellation.
-                    if (cancelled) process.KillReq = true;
-                    if (process.State == PState.Zombie)
-                    {
+                        if (Procs[pid] != process || process.ParentPid != parentPid) return false;
                         output = process.OutputBuffer;
                         exitCode = process.ExitCode;
                         Procs[pid] = null;
                         return true;
                     }
                 }
-
-                Thread.Sleep(5);
+                if (timeoutMs >= 0)
+                {
+                    long left = timeoutMs - (Environment.TickCount64 - start);
+                    if (left <= 0) return false;
+                    delay = (int)Math.Min(delay, left);
+                }
+                Thread.Sleep(delay);
+                delay = Math.Min(16, delay * 2);
             }
-            return false;
         }
         finally
         {
-            SetWaited(pid, false);
+            using (LockTable())
+            {
+                process.WaitActive = false;
+                process.IsWaited = false;
+                if (process.ParentPid == KernelPid && process.State == PState.Zombie)
+                    reapPending = true;
+            }
         }
     }
 }

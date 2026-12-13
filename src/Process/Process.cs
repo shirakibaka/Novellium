@@ -7,14 +7,15 @@ namespace Novellium.Process;
 public class PInfo
 {
     public int Pid;
-    public int ParentPid;
+    internal volatile int ParentPid;
     public string Name = "";
-    public PState State;
+    internal volatile PState State;
     public int ExitCode;
     public int BuiltinStatus;
     public int? RequestedExitCode;
-    public bool KillReq;
-    public bool IsWaited;
+    internal volatile bool KillReq;
+    internal bool IsWaited;
+    internal bool WaitActive;
     public Thread? Thread;
     public string CurrentDirectory = "/";
     public string StdinText = "";

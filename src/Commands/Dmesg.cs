@@ -27,7 +27,9 @@ public static class Dmesg
             }
         }
 
-        IReadOnlyList<LogEntry> logs = Syslogd.GetRecentLogs();
+        long dropped = Syslogd.DroppedEntries;
+        if (dropped > 0) Output.WriteLine($"syslogd: {dropped} disk queue entries dropped since boot", ConsoleColor.Yellow);
+        IReadOnlyList<LogEntry> logs = Syslogd.GetRecentLogs(clear);
         if (logs.Count == 0)
         {
             Output.WriteLine("dmesg: log buffer is empty", ConsoleColor.DarkGray);
@@ -63,7 +65,6 @@ public static class Dmesg
 
         if (clear)
         {
-            Syslogd.ClearRingBuffer();
             Output.WriteLine("dmesg: log buffer cleared", ConsoleColor.Yellow);
         }
     }

@@ -265,6 +265,13 @@ public static class MainTest
         int crashPid = PManager.Start("test-crash", [], (pid, args) => throw new InvalidOperationException("crash"));
         Check(PManager.Wait(1, crashPid, out int crashCode, timeoutMs: 4000) && crashCode == 1, "Exception crash handling");
 
+        int waiting = PManager.Start("wait-timeout", [], WaitForKill, 1, isWaited: true);
+        Check(!PManager.Wait(2, waiting, out _, timeoutMs: 0) && PManager.Get(waiting)?.IsWaited == true,
+            "Wrong parent cannot change wait ownership");
+        Check(!PManager.Wait(1, waiting, out _, timeoutMs: 0) && PManager.Kill(waiting)
+            && PManager.Wait(1, waiting, out int result, timeoutMs: 4000) && result == 137,
+            "Timeout releases waiter for subsequent collection");
+
         int killPid = PManager.Start("test-kill", [], WaitForKill);
         Check(PManager.Kill(killPid) && PManager.Wait(1, killPid, out int killCode, timeoutMs: 4000) && killCode == 137, "Process kill signal (137)");
 
@@ -284,6 +291,8 @@ public static class MainTest
         int orphanPid = PManager.Start("orphan-proc", [], (pid, args) => { }, 1);
         Thread.Sleep(5);
         Check(PManager.ReapOrphans(true) >= 1, "Orphan zombie reaping");
+        Check(PManager.Wait(1, orphanPid, out _, timeoutMs: 0) && !PManager.Wait(1, orphanPid, out _, timeoutMs: 0),
+            "Reaped status is returned once without sleeping");
 
         int subCwdPid = PManager.Start("test-cwd-sub", [], (pid, args) => { PManager.SetCwd(pid, "/tmp"); }, 1);
         PManager.Wait(1, subCwdPid, out _, timeoutMs: 4000);

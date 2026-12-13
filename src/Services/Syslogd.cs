@@ -73,7 +73,9 @@ public static class Syslogd
 
     private static readonly object Lock = new();
     private static readonly Queue<LogEntry> Queue = new();
-    private static readonly List<LogEntry> Ring = new();
+    private static readonly Queue<LogEntry> Ring = new(MaxRing);
+    private static long dropped;
+    public static long DroppedEntries { get { lock (Lock) return dropped; } }
 
     // The active batch survives failed opens, partial writes and failed flushes.
     // These fields are accessed only under FlushLock.
@@ -104,31 +106,45 @@ public static class Syslogd
         var entry = new LogEntry(DateTime.UtcNow, level, facility, msg);
         lock (Lock)
         {
-            if (Queue.Count == MaxQueuedEntries) Queue.Dequeue();
+            if (Queue.Count == MaxQueuedEntries)
+            {
+                Queue.Dequeue();
+                dropped++;
+            }
             Queue.Enqueue(entry);
-            if (Ring.Count >= MaxRing) Ring.RemoveAt(0);
-            Ring.Add(entry);
+            if (Ring.Count == MaxRing) Ring.Dequeue();
+            Ring.Enqueue(entry);
         }
     }
 
-    public static IReadOnlyList<LogEntry> GetRecentLogs()
+    public static IReadOnlyList<LogEntry> GetRecentLogs(bool clear = false)
     {
-        lock (Lock) return new List<LogEntry>(Ring);
-    }
-
-    public static void ClearRingBuffer()
-    {
-        lock (Lock) Ring.Clear();
+        lock (Lock)
+        {
+            var snapshot = Ring.ToArray();
+            if (clear) Ring.Clear();
+            return snapshot;
+        }
     }
 
     public static void Run(int pid, string[] args)
     {
+        int delay = 50;
         while (!PManager.IsKillReq(pid))
         {
-            FlushQueue();
-            Thread.Sleep(200);
+            if (FlushQueue())
+            {
+                delay = 50;
+                Thread.Sleep(1);
+            }
+            else
+            {
+                Thread.Sleep(delay);
+                delay = Math.Min(500, delay * 2);
+            }
         }
-        FlushQueue();
+        // Bound shutdown even if producers are still active.
+        for (int i = 0; i <= MaxQueuedEntries / MaxBatchEntries && FlushQueue(); i++) { }
     }
 
     private static bool EnsureLogFile()
@@ -142,11 +158,11 @@ public static class Syslogd
         return VfsManager.TryCreateFile(LogFilePath, (VfsMode)420);
     }
 
-    private static void FlushQueue()
+    private static bool FlushQueue()
     {
         lock (FlushLock)
         {
-            if (PauseDiskFlushing) return;
+            if (PauseDiskFlushing) return false;
 
             try
             {
@@ -155,7 +171,7 @@ public static class Syslogd
                     List<LogEntry> entries;
                     lock (Lock)
                     {
-                        if (Queue.Count == 0) return;
+                        if (Queue.Count == 0) return false;
                         int count = Math.Min(Queue.Count, MaxBatchEntries);
                         entries = new(count);
                         for (int i = 0; i < count; i++) entries.Add(Queue.Dequeue());
@@ -170,27 +186,28 @@ public static class Syslogd
                 lock (VfsCacheEngine.FileAccessLock)
                 {
                     if (!EnsureLogFile() || !VfsManager.TryOpenFile(LogFilePath, out var handle) || handle == null)
-                        return;
+                        return false;
 
                     using (handle)
                     {
                         if (_pendingOffset < _pendingBytes.Length)
                         {
-                            if (!handle.TrySeek(0, SeekWhence.End)) return;
+                            if (!handle.TrySeek(0, SeekWhence.End)) return false;
                             VfsCacheEngine.Invalidate(LogFilePath);
                             long written = handle.Write(_pendingBytes.AsSpan(_pendingOffset));
-                            if (written <= 0) return;
+                            if (written <= 0) return false;
                             _pendingOffset += (int)written;
                         }
 
-                        if (!handle.TryFlush() || _pendingOffset < _pendingBytes.Length) return;
+                        if (!handle.TryFlush() || _pendingOffset < _pendingBytes.Length) return false;
                         _pendingBytes = null;
+                        return true;
                     }
                 }
             }
             catch
             {
-                // Retry the pending bytes on the next pass. Logging the failure here
+                return false; // Retry the pending bytes on the next pass. Logging the failure here
                 // would feed another entry into the queue that cannot be written.
             }
         }
