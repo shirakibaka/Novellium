@@ -22,7 +22,7 @@ public static class Dmesg
             {
                 Output.WriteLine($"dmesg: invalid option '{a}'", ConsoleColor.Red);
                 Output.WriteLine("Try 'dmesg --help' for more information.", ConsoleColor.Gray);
-                PManager.Exit(pid, 1);
+                PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
         }
@@ -71,11 +71,11 @@ public static class Dmesg
 
     public static void Help()
     {
-        Output.WriteLine("Usage: dmesg [OPTION]...", ConsoleColor.White);
-        Output.WriteLine("Print or control the kernel and system log buffer.", ConsoleColor.Gray);
+        Output.WriteLine("Usage: dmesg [-c|--clear]", ConsoleColor.White);
+        Output.WriteLine("Print the in-memory syslog ring and report dropped disk queue entries.", ConsoleColor.Gray);
         Output.WriteLine();
         Output.WriteLine("Options:", ConsoleColor.White);
-        Output.WriteLine("  -c, --clear   clear the log buffer after printing", ConsoleColor.Gray);
+        Output.WriteLine("  -c, --clear   read and clear the ring without deleting /var/log/syslog", ConsoleColor.Gray);
         Output.WriteLine("  -h, --help    display this help and exit", ConsoleColor.Gray);
     }
 }

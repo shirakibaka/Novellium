@@ -23,7 +23,7 @@ public static class Rm
             {
                 Output.WriteLine($"rm: invalid option -- '{a}'", ConsoleColor.Red);
                 Output.WriteLine("Try 'rm --help' for more information.", ConsoleColor.Gray);
-                PManager.Exit(pid, 1);
+                PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
             else files.Add(a);
@@ -33,7 +33,7 @@ public static class Rm
         {
             Output.WriteLine("usage: rm [OPTION]... FILE...", ConsoleColor.Yellow);
             Output.WriteLine("Try 'rm --help' for more information.", ConsoleColor.Gray);
-            PManager.Exit(pid, 1);
+            PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
 
@@ -63,7 +63,7 @@ public static class Rm
             }
         }
 
-        if (hasError) PManager.Exit(pid, 1);
+        if (hasError) PManager.Exit(pid, ExitStatus.Failure);
     }
 
     public static void Help()

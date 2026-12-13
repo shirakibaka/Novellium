@@ -40,7 +40,7 @@ public static class Tree
             {
                 Output.WriteLine($"tree: invalid option -- '{a}'", ConsoleColor.Red);
                 Output.WriteLine("Try 'tree --help' for more information.", ConsoleColor.Gray);
-                PManager.Exit(pid, 1);
+                PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
         }
@@ -49,7 +49,7 @@ public static class Tree
         if (!VfsManager.TryStat(fullPath, out VfsStat rootStat))
         {
             Output.WriteLine($"tree: '{targetPath}': No such file or directory", ConsoleColor.Red);
-            PManager.Exit(pid, 1);
+            PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
 

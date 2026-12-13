@@ -15,13 +15,13 @@ public static class Cd
         if (!VfsManager.TryStat(target, out VfsStat stat))
         {
             Output.WriteLine($"cd: no such file or directory: {target}", ConsoleColor.Red);
-            if (PManager.Get(pid) is PInfo process) process.BuiltinStatus = 1;
+            if (PManager.Get(pid) is PInfo process) process.BuiltinStatus = ExitStatus.Failure;
             return;
         }
         if (!stat.IsDirectory)
         {
             Output.WriteLine($"cd: not a directory: {target}", ConsoleColor.Red);
-            if (PManager.Get(pid) is PInfo process) process.BuiltinStatus = 1;
+            if (PManager.Get(pid) is PInfo process) process.BuiltinStatus = ExitStatus.Failure;
             return;
         }
 

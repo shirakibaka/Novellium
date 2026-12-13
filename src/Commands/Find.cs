@@ -25,7 +25,7 @@ public static class Find
                 if (i + 1 >= args.Length)
                 {
                     Output.WriteLine("find: missing argument to '-name'", ConsoleColor.Red);
-                    PManager.Exit(pid, 1);
+                    PManager.Exit(pid, ExitStatus.Failure);
                     return;
                 }
                 namePattern = args[++i];
@@ -35,7 +35,7 @@ public static class Find
                 if (i + 1 >= args.Length)
                 {
                     Output.WriteLine("find: missing argument to '-type'", ConsoleColor.Red);
-                    PManager.Exit(pid, 1);
+                    PManager.Exit(pid, ExitStatus.Failure);
                     return;
                 }
                 string t = args[++i];
@@ -44,7 +44,7 @@ public static class Find
                 else
                 {
                     Output.WriteLine($"find: Unknown argument to -type: '{t}'", ConsoleColor.Red);
-                    PManager.Exit(pid, 1);
+                    PManager.Exit(pid, ExitStatus.Failure);
                     return;
                 }
             }
@@ -53,7 +53,7 @@ public static class Find
                 if (i + 1 >= args.Length || !int.TryParse(args[i + 1], out int depth))
                 {
                     Output.WriteLine("find: missing or invalid argument to '-maxdepth'", ConsoleColor.Red);
-                    PManager.Exit(pid, 1);
+                    PManager.Exit(pid, ExitStatus.Failure);
                     return;
                 }
                 maxDepth = depth;
@@ -67,7 +67,7 @@ public static class Find
             {
                 Output.WriteLine($"find: unknown predicate '{a}'", ConsoleColor.Red);
                 Output.WriteLine("Try 'find --help' for more information.", ConsoleColor.Gray);
-                PManager.Exit(pid, 1);
+                PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
         }
@@ -76,7 +76,7 @@ public static class Find
         if (!VfsManager.TryStat(fullPath, out _))
         {
             Output.WriteLine($"find: '{targetPath}': No such file or directory", ConsoleColor.Red);
-            PManager.Exit(pid, 1);
+            PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
 

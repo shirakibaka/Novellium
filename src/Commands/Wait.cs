@@ -11,16 +11,16 @@ public static class Wait
     {
         PInfo? caller = PManager.Get(pid);
         if (caller == null) return;
-        caller.BuiltinStatus = 1;
+        caller.BuiltinStatus = ExitStatus.Failure;
 
-        if (args.Length < 2)
+        if (args.Length != 2)
         {
             Output.WriteLine("usage: wait <pid>", ConsoleColor.Yellow);
             Output.WriteLine("Try 'wait --help' for more information.", ConsoleColor.Gray);
             return;
         }
 
-        if (!int.TryParse(args[1], out int targetPid))
+        if (!int.TryParse(args[1], out int targetPid) || targetPid <= 0)
         {
             Output.WriteLine("wait: invalid pid", ConsoleColor.Red);
             return;
@@ -56,10 +56,10 @@ public static class Wait
     public static void Help()
     {
         Output.WriteLine("Usage: wait <pid>", ConsoleColor.White);
-        Output.WriteLine("Wait for a child process to terminate and collect its exit status.", ConsoleColor.Gray);
+        Output.WriteLine("Collect one child exit status and return it to the shell.", ConsoleColor.Gray);
         Output.WriteLine();
         Output.WriteLine("Arguments:", ConsoleColor.White);
-        Output.WriteLine("  <pid>         child process identifier to wait for", ConsoleColor.Gray);
+        Output.WriteLine("  <pid>         child PID, not a job number. Each status is collected once.", ConsoleColor.Gray);
         Output.WriteLine();
         Output.WriteLine("Options:", ConsoleColor.White);
         Output.WriteLine("  -h, --help    display this help and exit", ConsoleColor.Gray);

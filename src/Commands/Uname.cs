@@ -31,7 +31,7 @@ public static class Uname
                     {
                         Output.WriteLine($"uname: invalid option -- '{c}'", ConsoleColor.Red);
                         Output.WriteLine("Try 'uname --help' for more information.", ConsoleColor.Gray);
-                        PManager.Exit(pid, 1);
+                        PManager.Exit(pid, ExitStatus.Failure);
                         return;
                     }
                 }
@@ -63,11 +63,11 @@ public static class Uname
         Output.WriteLine();
         Output.WriteLine("Options:", ConsoleColor.White);
         Output.WriteLine("  -a, --all                print all information", ConsoleColor.Gray);
-        Output.WriteLine("  -s, --kernel-name        print the kernel name", ConsoleColor.Gray);
-        Output.WriteLine("  -n, --nodename           print the network node hostname", ConsoleColor.Gray);
-        Output.WriteLine("  -r, --kernel-release     print the kernel release", ConsoleColor.Gray);
-        Output.WriteLine("  -v, --kernel-version     print the kernel version", ConsoleColor.Gray);
-        Output.WriteLine("  -m, --machine            print the machine hardware name", ConsoleColor.Gray);
+        Output.WriteLine("  -s                       print the kernel name", ConsoleColor.Gray);
+        Output.WriteLine("  -n                       print the network node hostname", ConsoleColor.Gray);
+        Output.WriteLine("  -r                       print the kernel release", ConsoleColor.Gray);
+        Output.WriteLine("  -v                       print the kernel version", ConsoleColor.Gray);
+        Output.WriteLine("  -m                       print the machine hardware name", ConsoleColor.Gray);
         Output.WriteLine("  -h, --help               display this help and exit", ConsoleColor.Gray);
     }
 }

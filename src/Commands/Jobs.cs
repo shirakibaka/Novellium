@@ -13,7 +13,7 @@ public static class Jobs
 
     public static void Help()
     {
-        Output.WriteLine("Usage: jobs [OPTION]...", ConsoleColor.White);
+        Output.WriteLine("Usage: jobs", ConsoleColor.White);
         Output.WriteLine("Display status of jobs in the current active session.", ConsoleColor.Gray);
         Output.WriteLine();
         Output.WriteLine("Options:", ConsoleColor.White);

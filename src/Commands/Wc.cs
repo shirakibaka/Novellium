@@ -24,7 +24,7 @@ public static class Wc
             {
                 Output.WriteLine($"wc: invalid option -- '{a}'", ConsoleColor.Red);
                 Output.WriteLine("Try 'wc --help' for more information.", ConsoleColor.Gray);
-                PManager.Exit(pid, 1);
+                PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
             else files.Add(a);
@@ -65,7 +65,7 @@ public static class Wc
             if (!Cosmos.Kernel.System.Vfs.VfsManager.TryStat(path, out var st) || st.IsDirectory)
             {
                 Output.WriteLine($"wc: '{f}': No such file or directory", ConsoleColor.Red);
-                PManager.Exit(pid, 1);
+                PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
             long b = (long)st.Size;
@@ -73,7 +73,7 @@ public static class Wc
             if ((linesOnly || wordsOnly) && !FileText.Chunks(path, counts.Add))
             {
                 Output.WriteLine($"wc: read failed: {f}", ConsoleColor.Red);
-                PManager.Exit(pid, 1);
+                PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
             long l = counts.Lines, w = counts.Words;

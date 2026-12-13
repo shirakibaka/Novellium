@@ -31,3 +31,6 @@ disk
 Thumbs.db
 
 /docs/
+
+/test-results/
+/tools/__pycache__/

@@ -21,7 +21,7 @@ public static class Rmdir
             {
                 Output.WriteLine($"rmdir: invalid option -- '{a}'", ConsoleColor.Red);
                 Output.WriteLine("Try 'rmdir --help' for more information.", ConsoleColor.Gray);
-                PManager.Exit(pid, 1);
+                PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
             dirs.Add(a);
@@ -31,7 +31,7 @@ public static class Rmdir
         {
             Output.WriteLine("usage: rmdir [OPTION]... DIRECTORY...", ConsoleColor.Yellow);
             Output.WriteLine("Try 'rmdir --help' for more information.", ConsoleColor.Gray);
-            PManager.Exit(pid, 1);
+            PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
 
@@ -72,7 +72,7 @@ public static class Rmdir
             }
         }
 
-        if (hasError) PManager.Exit(pid, 1);
+        if (hasError) PManager.Exit(pid, ExitStatus.Failure);
     }
 
     public static void Help()

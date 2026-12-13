@@ -19,7 +19,7 @@ public static class Help
             }
 
             Output.WriteLine($"help: no help topics match '{args[1]}'. Try 'help'.", ConsoleColor.Red);
-            if (Novellium.Process.PManager.Get(pid) is { } process) process.BuiltinStatus = 1;
+            if (Novellium.Process.PManager.Get(pid) is { } process) process.BuiltinStatus = ExitStatus.Failure;
             return;
         }
 
@@ -44,7 +44,7 @@ public static class Help
         }
 
         Output.WriteLine();
-        Output.WriteLine("Append '&' to run any command in background.", ConsoleColor.DarkGray);
+        Output.WriteLine("Append '&' for background jobs. Run test in the foreground.", ConsoleColor.DarkGray);
         Output.WriteLine("Use 'help <command>' or '<command> --help' for details.", ConsoleColor.DarkGray);
     }
 }

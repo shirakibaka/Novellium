@@ -28,7 +28,7 @@ public static class Cp
                 {
                     Output.WriteLine($"cp: unrecognized option '{a}'", ConsoleColor.Red);
                     Output.WriteLine("Try 'cp --help' for more information.", ConsoleColor.Gray);
-                    PManager.Exit(pid, 1);
+                    PManager.Exit(pid, ExitStatus.Failure);
                     return;
                 }
             }
@@ -43,7 +43,7 @@ public static class Cp
                     {
                         Output.WriteLine($"cp: invalid option -- '{c}'", ConsoleColor.Red);
                         Output.WriteLine("Try 'cp --help' for more information.", ConsoleColor.Gray);
-                        PManager.Exit(pid, 1);
+                        PManager.Exit(pid, ExitStatus.Failure);
                         return;
                     }
                 }
@@ -58,7 +58,7 @@ public static class Cp
         {
             Output.WriteLine("usage: cp [OPTION]... SOURCE... DEST", ConsoleColor.Yellow);
             Output.WriteLine("Try 'cp --help' for more information.", ConsoleColor.Gray);
-            PManager.Exit(pid, 1);
+            PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
 
@@ -71,7 +71,7 @@ public static class Cp
         if (sources.Count > 1 && !targetIsDir)
         {
             Output.WriteLine($"cp: target '{target}' is not a directory", ConsoleColor.Red);
-            PManager.Exit(pid, 1);
+            PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
 
@@ -117,7 +117,7 @@ public static class Cp
             }
         }
 
-        if (hasError) PManager.Exit(pid, 1);
+        if (hasError) PManager.Exit(pid, ExitStatus.Failure);
     }
 
     private static bool CopyFile(string srcPath, string destPath, bool verbose)

@@ -1,0 +1,144 @@
+Kernel PID 1 state
+Kernel process immortality
+Syslog daemon log capture
+VFS root hierarchy
+Base system config files
+OutputInfo diagnostic loggers
+Unique PIDs for live children
+Foreground spawn & wait
+Explicit exit code 42
+Exception crash handling
+Wrong parent cannot change wait ownership
+Timeout releases waiter for subsequent collection
+Process kill signal (137)
+Zombie state & reap
+Process reparenting to PID 1
+Orphan zombie reaping
+Reaped status is returned once without sleeping
+Per-process CWD isolation
+Thread instance tracking
+NormalizePath root '/'
+NormalizePath single dir '/etc'
+NormalizePath multiple slashes
+NormalizePath parent reference
+NormalizePath root parent clamp
+NormalizePath dot removal
+NormalizePath complex relative
+ResolvePath empty returns CWD
+SplitArgs quoted string parsing
+ResolvePath relative at '/'
+ResolvePath absolute remains absolute
+ResolvePath nested relative
+ResolvePath parent relative
+Storage devices detected
+Ext2 statfs free space
+Ext2 directory creation
+Ext2 file create & write
+Ext2 file read verification
+Ext2 file append content
+Ext2 file rename operation
+Ext2 file deletion
+Ext2 directory cleanup
+Workflow starts at '/'
+Created project directories
+cd into workspace
+Created Makefile & README
+cd into nested src
+Created main.c & utils.c
+stat & ls -la on main.c
+Spawn background build job (&)
+Concurrent ps & jobs inspection
+Background build finished (exit 0)
+dmesg & syslog inspection
+Cleanup workspace files & dirs
+cd resets CWD to '/'
+pwd in '/' exits 0
+cd /etc sets CWD to '/etc'
+cd . maintains CWD
+cd .. moves to parent
+cd .. at root stays at root
+cd relative path to tmp
+cd nonexistent dir preserves CWD
+cd regular file preserves CWD
+cd --help exits 0
+touch without operands
+touch single file
+touch existing file
+touch multiple files
+mkdir single directory
+mkdir -p nested hierarchy
+stat file & directory
+cat file & cat -n
+rm removes regular file
+rm -f multiple files
+rm directory guard
+rmdir empty directory
+df default & df -h
+uname all flags & combined
+uptime default & help
+free -m, -h, --human
+dmesg & dmesg -h
+clear & clear --help
+help for every registered command
+Registered command help flags
+echo with output redirection (>)
+echo append redirection (>>)
+Piping cat | grep > file
+Piping cat | head -n 2
+Piping cat | tail -n 2
+Piping cat | wc -l count
+tee dual file output
+&& conditional AND execution on success
+&& conditional AND skips command on failure
+; sequential execution operator
+Launch background dd
+Wait consumes the background status once
+Background sleep runs directly and exits with 137
+Reject incomplete operators before execution
+Quoted operators and target
+Write multi-page pipe input
+Early pipe close stops upstream reading
+Three stages process multiple pages and drain EOF
+Quoted arguments and operators in a pipeline
+&& skips after a pipeline with no match
+&& skips after a failing builtin
+&& skips after output redirection fails
+< input redirection operator
+find directory hierarchy
+find -name pattern
+find -type f
+find -maxdepth 1
+tree directory listing
+tree -L 1 level
+tree -d directories only
+cp single file
+cp -r directory copy
+mv rename file
+mv directory move
+Invalidation releases a slot
+Reuse free slot without leaking previous bytes
+BlockCacheEngine initial 4-item fill
+BlockCacheEngine hit verification & counter
+BlockCacheEngine eviction of unreferenced slot
+BlockCacheEngine sequential scan workload (0% hits)
+BlockCacheEngine hotspot workload high hit ratio
+BlockCacheEngine Clear resets capacity and items
+Partial dd never seeds an incomplete cache page
+Failed replacement preserves original and cleans temporary
+fallocate 4K preallocation
+dd /dev/urandom generation (4KB)
+dd file copy (1st read populates cache)
+cat cached file (2nd read hits VFS cache)
+VFS BlockCache hit verification on 2nd file read
+VFS Cache 128MB capacity (32,768 slots x 4KB)
+grep 1st read (populates RAM cache)
+head 2nd read
+wc 3rd read
+Global VFS cache hits on grep/head/wc utility chain
+Write two pages with split UTF-8
+head stops after first page
+wc -c skips data pages
+tail seeks directly to the last page
+Partial hit reads only missing page and preserves split UTF-8
+echo > file overwrite invalidates cache
+ReadFileText reads updated content after invalidation

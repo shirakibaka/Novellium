@@ -27,7 +27,7 @@ public static class Head
             {
                 Output.WriteLine($"head: invalid option -- '{a}'", ConsoleColor.Red);
                 Output.WriteLine("Try 'head --help' for more information.", ConsoleColor.Gray);
-                PManager.Exit(pid, 1);
+                PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
             else files.Add(a);
@@ -50,14 +50,14 @@ public static class Head
             if (!Cosmos.Kernel.System.Vfs.VfsManager.TryStat(path, out var st) || st.IsDirectory)
             {
                 Output.WriteLine($"head: '{f}': No such file or directory", ConsoleColor.Red);
-                PManager.Exit(pid, 1);
+                PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
             if (files.Count > 1) Output.WriteLine($"==> {f} <==");
             if (!FileText.Lines(path, count, line => Output.WriteLine(line), tail: false))
             {
                 Output.WriteLine($"head: read failed: {f}", ConsoleColor.Red);
-                PManager.Exit(pid, 1);
+                PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
         }

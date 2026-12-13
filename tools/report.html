@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Novellium · $status · $git</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101316;color:#eef2f4;font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(880px,92%);margin:4vh auto 8vh}
+.good{--accent:#77e1b4}.bad{--accent:#ff9789}
+header,section,summary{display:flex;align-items:center;gap:16px}
+header{justify-content:space-between;flex-wrap:wrap}
+h1,h2,p{margin:0}h1{font-size:26px;letter-spacing:-.7px}h2{font-size:18px;margin:32px 0 10px}
+strong,a{color:var(--accent)}a{text-underline-offset:4px}a:hover{color:white}
+header strong{font:700 20px monospace;border:1px solid;padding:4px 14px;border-radius:6px}
+small,footer,section,.body,aside{color:#aab7c3;font-size:14px}
+section{margin:24px 0 12px;padding:20px 0;display:grid;grid-template-columns:repeat(3,1fr);border-block:1px solid #35404b}
+section b{display:block;color:white;font-size:clamp(19px,3vw,29px);letter-spacing:-.6px}
+aside{display:flex;gap:6px 24px;flex-wrap:wrap}
+aside b{color:#e2e8ef;font-weight:500}
+.run{border-top:1px solid #303940}
+summary{cursor:pointer;list-style:none;padding:11px 6px}
+summary:hover,details[open]>summary{background:#1b2228}
+summary:before{content:'›';font:20px monospace;color:#aab7c3}
+details[open]>summary:before{transform:rotate(90deg)}
+.run strong{width:128px;font:600 14px monospace}
+.run span{width:104px}
+i{flex:1;background:#273139;border-radius:4px}
+s{display:block;height:5px;background:var(--accent);border-radius:4px}
+time{min-width:105px;text-align:right}
+.body{padding:10px 24px;overflow-wrap:anywhere}.body p{margin:8px 0}code{color:#eef2f4}nav{margin:10px 0}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto;background:#090c0e;padding:12px}
+.issue{color:#ff9789;overflow-wrap:anywhere}
+footer{border-top:1px solid #35404b;padding-top:12px;overflow-wrap:anywhere}
+@media(max-width:620px){
+section{grid-template-columns:1fr 1fr}section div:last-child{grid-column:span 2}
+summary{gap:7px;flex-wrap:wrap;font-size:13px}.run strong,.run span{width:auto}i{display:none}
+time{margin-left:auto;min-width:0}.body{padding:8px}header{gap:6px}h1{font-size:21px}}
+</style>
+<main class="$tone">
+<header><div><h1>Novellium <small>/ x64</small></h1><small>$info<br>$git$dirty</small></div><strong>$status</strong></header>
+<section>
+<div>Успешные прогоны<b>$runs</b></div>
+<div>Проверки пройдены<b>$checks</b></div>
+<div>Время серии<b>$series</b></div>
+</section>
+<aside><span>Диск Ext2 · <b>$disk</b></span><span>Сборка · <b>$build</b></span><span>Python CPU · <b>$cpu</b></span></aside>
+<h2>Прогоны</h2>
+<aside>В среднем за успешный прогон $elapsed · Загрузка $boot · Тесты $test</aside>
+<nav><small>Раскройте строку для просмотра событий и логов. Полоса показывает длительность прогона.</small></nav>
+$rows
+<footer>
+<nav><a href="summary.json">Сводка JSON</a> · <a href="report.txt">Текстовый отчёт</a> · <a href="build.log">Лог сборки</a></nav>
+<details><summary>Окружение и образ</summary>$qemu<br>ISO SHA-256 · $iso</details>
+Запись syslogd на диск приостановлена на время тестов.
+</footer>
+</main>
+</html>

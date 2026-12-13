@@ -32,7 +32,7 @@ public static class Ls
                 {
                     Output.WriteLine($"ls: unrecognized option '{a}'", ConsoleColor.Red);
                     Output.WriteLine("Try 'ls --help' for more information.", ConsoleColor.Gray);
-                    PManager.Exit(pid, 1);
+                    PManager.Exit(pid, ExitStatus.Failure);
                     return;
                 }
             }
@@ -48,7 +48,7 @@ public static class Ls
                     {
                         Output.WriteLine($"ls: invalid option -- '{c}'", ConsoleColor.Red);
                         Output.WriteLine("Try 'ls --help' for more information.", ConsoleColor.Gray);
-                        PManager.Exit(pid, 1);
+                        PManager.Exit(pid, ExitStatus.Failure);
                         return;
                     }
                 }
@@ -72,7 +72,7 @@ public static class Ls
             if (!ListDir(norm, orig, showAll, longFmt, onePerLine)) hasError = true;
         }
 
-        if (hasError) PManager.Exit(pid, 1);
+        if (hasError) PManager.Exit(pid, ExitStatus.Failure);
     }
 
     private static bool ListDir(string path, string orig, bool showAll, bool longFmt, bool onePerLine)

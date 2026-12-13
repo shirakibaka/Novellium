@@ -1,6 +1,6 @@
 # Novellium OS
 
-Novellium is an x86_64 operating system built on Cosmos Gen3 (.NET NativeAOT) using the Limine bootloader. It is written in a procedural C-like style with minimal OOP overhead, featuring preemptive multi-threading, an Ext2 virtual filesystem, an autonomous logging daemon (`syslogd`), an interactive shell (`novsh`), and 21 standard CLI utilities.
+Novellium is an x86_64 operating system built on Cosmos Gen3 (.NET NativeAOT) using the Limine bootloader. It is written in a procedural C-like style with minimal OOP overhead, featuring preemptive multi-threading, an Ext2 virtual filesystem, an autonomous logging daemon (`syslogd`), an interactive shell (`novsh`), and a built-in command registry.
 
 ## Architecture
 
@@ -12,32 +12,68 @@ Novellium is an x86_64 operating system built on Cosmos Gen3 (.NET NativeAOT) us
 
 ## Commands
 
-All commands are implemented in `src/Commands/` and support `-h` / `--help`:
+Use `help` for the registry, `help NAME` or `NAME --help` for details.
+The short form `-h` also shows help except for `df` and `free`, where it
+selects human-readable sizes.
 
-| Command | Description | Key Options |
-|---|---|---|
-| `ls` | List directory contents | `-a`, `-l`, `-1` |
-| `cd` | Change working directory | Relative and absolute paths |
-| `pwd` | Print working directory | |
-| `cat` | Concatenate and display files | `-n` (line numbers) |
-| `touch` | Create empty files | |
-| `mkdir` | Create directories | `-p` (parents) |
-| `rm` | Remove files | |
-| `rmdir` | Remove empty directories | `-p` (parents) |
-| `stat` | Display file / directory status | |
-| `df` | Disk space usage | `-h`, `-k`, `-m` |
-| `free` | Memory usage | `-h`, `-m`, `-k`, `-b` |
-| `uname` | Operating system information | `-a`, `-s`, `-r`, `-v`, `-m` |
-| `uptime` | System uptime | `-p`, `-s` |
-| `dmesg` | Kernel log buffer | `-c` (clear), `-l <level>`, `-n <count>` |
-| `ps` | Process table | |
-| `jobs` | Background jobs | |
-| `kill` | Send termination signal | `-s <signum>`, `-9` |
-| `wait` | Wait for process or job | `-t <timeout>`, `-n` |
-| `sleep` | Delay execution | Seconds |
-| `clear` | Clear terminal screen | |
-| `help` | Command reference | `[command]` |
-| `test` | Run the integration suite in the foreground | `-h`, `--help` |
+| Command syntax | Purpose |
+|---|---|
+| `help [command]` | List registered commands or show help for one command |
+| `ls [-al1] [path]...` | List directory contents |
+| `cat [-n] [file]...` | Concatenate and display files |
+| `cd [directory]` | Change the current working directory |
+| `pwd` | Print the current working directory |
+| `touch [file]...` | Create missing files, leave existing files unchanged |
+| `mkdir [-p] dir...` | Create directory |
+| `rm [-f] [file]...` | Remove (unlink) file |
+| `rmdir dir...` | Remove empty directory |
+| `df [-h\|-k\|-m]` | Show filesystem disk space usage |
+| `stat file...` | Display file or filesystem status |
+| `uname [-asnrvm]` | Print system and kernel information |
+| `uptime` | Show system uptime and process count |
+| `free [-h\|-m\|-k\|-b]` | Display memory and heap usage |
+| `ps` | Report snapshot of current processes |
+| `jobs` | List active background jobs |
+| `kill <pid>` | Request termination by PID |
+| `wait <pid>` | Collect a child exit status once |
+| `sleep <seconds>` | Delay for a specified number of seconds |
+| `dmesg [-c\|--clear]` | Print and optionally clear the in-memory syslog ring |
+| `clear` | Clear the terminal screen |
+| `echo [-n] [string]...` | Print text to output |
+| `grep [-i] [-v] [-n] pattern [file]...` | Print lines matching a pattern |
+| `head [-n NUM] [file]...` | Output the first part of files |
+| `tail [-n NUM] [file]...` | Output the last part of files |
+| `wc [-l] [-w] [-c] [file]...` | Print line, word, and byte counts |
+| `tee [-a] [file]...` | Read from standard input and write to standard output and files |
+| `find [path] [-name pattern] [-type f\|d] [-maxdepth n]` | Search for files in a directory hierarchy |
+| `tree [path] [-L depth] [-d]` | List contents of directories in a tree-like format |
+| `cp [-r] [-f] [-v] source... dest` | Copy files and directories |
+| `mv [-f] [-v] source... dest` | Move (rename) files and directories |
+| `fallocate -l LENGTH FILE` | Preallocate space to a file |
+| `dd [if=FILE] [of=FILE] [bs=BYTES] [count=N]` | Copy data, specifying at least one of if= or of= |
+| `cache [stats\|latency\|bench\|flush\|fill\|--on\|--off\|--verbose]` | Inspect block cache statistics and run benchmarks |
+| `test [shuffle <seed> \| stress <rounds>]` | Run foreground regression, shuffle or stress tests |
+
+`wait` takes one child PID and returns that child's status. A second wait
+on the same completed child fails. `dmesg -c` reads and clears the in-memory
+ring without removing the log file or resetting the dropped-entry counter.
+Plain `test` runs the full regression in fixed order. Only foreground runs
+are supported. Shuffle accepts seeds 1–2147483647 and stress accepts 1–100 rounds.
+
+### Exit status and fatal diagnostics
+
+The shared values in `src/Process/ExitStatus.cs` are 0 for success, 1 for
+command failure (also no match for grep), 2 for shell syntax errors or
+invalid test invocation, 127 for an unknown command and 137 for a killed
+process without its own exit code. Commands may return other codes.
+A failed command does not imply a kernel panic.
+
+An exception escaping a Novellium kernel lifecycle callback is reported
+on screen and rethrown to Cosmos. Reporting builds also emit a tagged COM1
+panic record with the phase and message. The host reports `PANIC` only for
+a complete record or a Cosmos panic banner with its halt message in the
+serial capture. Native failures that leave neither signal remain a
+`TIMEOUT` or `QEMU_ERROR`. Inspect the raw capture in that case.
 
 ## Pre-built Images
 
@@ -86,3 +122,59 @@ qemu-system-x86_64 \
 > **Display Fallback:** If SDL or OpenGL is not installed on your host, use `-display gtk` or omit the `-display` option.
 >
 > Enter `test` at the Novellium prompt to run the integration suite.
+
+### Headless x64 regression
+
+Use Linux, Python 3.11+, QEMU (including `qemu-img`), Git, the x64 build
+prerequisites and the extracted 512 MiB raw Ext2 image named `disk`.
+Keep the source image idle during the run. From the repository root:
+
+```bash
+python3 tools/test.py --runs 10
+```
+
+The VS Code task **Regression x64 (10 boots)** runs the same command.
+Defaults are one boot, `--boot-timeout 60` and `--test-timeout 300` (seconds).
+
+Use `python3 tools/test.py --mode shuffle --runs 10` to reorder dependent
+groups in a valid sequence. Use `--seed 847291` to reproduce a particular
+order. Each subsequent boot increments the seed, wrapping at 2147483647.
+
+Use `python3 tools/test.py --mode stress --rounds 10 --runs 1` for repeated
+load inside one VM. Each boot starts with a fresh overlay. Each round starts
+eight children and collects their exit codes, exercises 1024 page insertions
+in a 128-slot cache, and rewrites and appends to a temporary Ext2 file four
+times. The suite stops after a failed round. The report counts completed
+rounds separately from individual checks. The timeout covers all rounds
+in one boot. Increase it for longer sessions. Stress accepts 1–100 rounds
+(default 10) and runs independently of the 144 regression checks.
+Inside novsh the commands are `test stress 10` and `test shuffle 847291`.
+The runner publishes one Debug ISO with `-p:NovelliumTestReporting=true`.
+Each headless VM uses two CPUs, 512 MiB RAM and an independent temporary
+qcow2 overlay backed by the raw disk on AHCI. QMP sends the selected
+`test` command after the first shell prompt. The VM stops after the next prompt
+or on failure. Only the runner's own QEMU process is terminated.
+
+The runner prints a compact Russian summary and a local link to `report.html`
+under `test-results/`. Expand a run to see its checks and logs. Failed runs
+open automatically. To refresh the HTML and text views from saved JSON
+without starting QEMU, run `python3 tools/report.py test-results/<series-id>`.
+
+Inspect
+`summary.json` for hashes, versions and timings, `report.txt` for the
+overall verdict, and each run's `events.log`, `result.json`, `qemu.log`
+and binary `serial.log` for evidence. COM1 carries ASCII Cosmos diagnostics
+and high-bit-tagged NV1 records so concurrent diagnostics can be filtered
+out. Use ASCII check names and update `tools/checks.txt` in execution order
+when changing the suite. The runner requires an exact match, zero failures,
+exit code zero and a new prompt. Any failed attempt or disk hash change
+returns a nonzero process status. Build errors are recorded in `build.log`.
+
+To exercise the runner's failure paths on a completed series with a passing
+first run, use `python3 tools/verify_runner.py test-results/<series-id>`.
+This replays altered transcripts and boots separate VMs for missing disk,
+timeout and forced termination. Results are saved under `negative/`.
+
+The suite pauses syslogd disk flushing. These results do not cover concurrent
+log writes, power loss or sustained stress. Rebuild normally before using
+the intermediate ISO in `bin/` for interactive work.

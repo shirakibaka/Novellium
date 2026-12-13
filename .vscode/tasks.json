@@ -2,6 +2,15 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "Regression x64 (10 boots)",
+      "type": "process",
+      "command": "python3",
+      "args": ["tools/test.py", "--runs", "10"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
       "label": "Build x64",
       "type": "shell",
       "command": "dotnet",

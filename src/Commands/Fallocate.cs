@@ -39,7 +39,7 @@ public static class Fallocate
         {
             Output.WriteLine("fallocate: length and file operand required", ConsoleColor.Red);
             Output.WriteLine("Try 'fallocate --help' for more information.", ConsoleColor.Gray);
-            PManager.Exit(pid, 1);
+            PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
 
@@ -57,7 +57,7 @@ public static class Fallocate
         }))
         {
             Output.WriteLine($"fallocate: cannot allocate '{targetFile}'", ConsoleColor.Red);
-            PManager.Exit(pid, 1);
+            PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
 

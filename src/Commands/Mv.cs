@@ -27,7 +27,7 @@ public static class Mv
                 {
                     Output.WriteLine($"mv: unrecognized option '{a}'", ConsoleColor.Red);
                     Output.WriteLine("Try 'mv --help' for more information.", ConsoleColor.Gray);
-                    PManager.Exit(pid, 1);
+                    PManager.Exit(pid, ExitStatus.Failure);
                     return;
                 }
             }
@@ -41,7 +41,7 @@ public static class Mv
                     {
                         Output.WriteLine($"mv: invalid option -- '{c}'", ConsoleColor.Red);
                         Output.WriteLine("Try 'mv --help' for more information.", ConsoleColor.Gray);
-                        PManager.Exit(pid, 1);
+                        PManager.Exit(pid, ExitStatus.Failure);
                         return;
                     }
                 }
@@ -56,7 +56,7 @@ public static class Mv
         {
             Output.WriteLine("usage: mv [OPTION]... SOURCE... DEST", ConsoleColor.Yellow);
             Output.WriteLine("Try 'mv --help' for more information.", ConsoleColor.Gray);
-            PManager.Exit(pid, 1);
+            PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
 
@@ -69,7 +69,7 @@ public static class Mv
         if (sources.Count > 1 && !targetIsDir)
         {
             Output.WriteLine($"mv: target '{target}' is not a directory", ConsoleColor.Red);
-            PManager.Exit(pid, 1);
+            PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
 
@@ -94,7 +94,7 @@ public static class Mv
             if (!MoveItem(srcPath, destPath, verbose)) hasError = true;
         }
 
-        if (hasError) PManager.Exit(pid, 1);
+        if (hasError) PManager.Exit(pid, ExitStatus.Failure);
     }
 
     private static bool MoveItem(string srcPath, string destPath, bool verbose)

@@ -85,7 +85,7 @@ public static class CacheTest
                 {
                     Output.WriteLine($"cache: invalid option -- '{cmd}'", ConsoleColor.Red);
                     Output.WriteLine("Try 'cache --help' for more information.", ConsoleColor.Gray);
-                    PManager.Exit(pid, 1);
+                    PManager.Exit(pid, ExitStatus.Failure);
                 }
                 else
                 {
@@ -101,7 +101,7 @@ public static class CacheTest
         if (!Cosmos.Kernel.System.Vfs.VfsManager.TryStat(path, out var st) || st.IsDirectory)
         {
             Output.WriteLine($"cache: '{filePath}': No such file or directory", ConsoleColor.Red);
-            PManager.Exit(pid, 1);
+            PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
 

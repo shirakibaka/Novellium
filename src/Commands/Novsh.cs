@@ -17,7 +17,10 @@ public static class Novsh
             if (input == null || PManager.IsKillReq(pid)) break;
             if (string.IsNullOrWhiteSpace(input)) continue;
 
-            CManager.Execute(input, pid);
+            int status = CManager.Execute(input, pid);
+#if TEST_REPORTING
+            if (input == "test" || input.StartsWith("test ")) TestReport.Emit($"exit {status}");
+#endif
         }
     }
 
@@ -26,6 +29,7 @@ public static class Novsh
         JManager.Update(pid);
 
         WritePrompt();
+        TestReport.Emit("ready");
 
         StringBuilder sb = new();
         while (!PManager.IsKillReq(pid))

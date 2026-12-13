@@ -21,7 +21,7 @@ public static class Uptime
 
     public static void Help()
     {
-        Output.WriteLine("Usage: uptime [OPTION]...", ConsoleColor.White);
+        Output.WriteLine("Usage: uptime", ConsoleColor.White);
         Output.WriteLine("Tell how long the system has been running.", ConsoleColor.Gray);
         Output.WriteLine();
         Output.WriteLine("Options:", ConsoleColor.White);

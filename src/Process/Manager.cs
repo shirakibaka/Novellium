@@ -12,8 +12,6 @@ public static class PManager
 {
     public const int KernelPid = 1;
     public const int MaxProcesses = 64;
-    private const int KillCode = 137;
-    private const int ErrCode = 1;
 
     private static readonly PInfo?[] Procs = new PInfo?[MaxProcesses];
     private static readonly (int ParentPid, int Code)[] ReapedExitCodes = new (int, int)[MaxProcesses];
@@ -106,7 +104,7 @@ public static class PManager
                 ParentPid = 0,
                 Name = "kernel",
                 State = PState.Running,
-                ExitCode = 0,
+                ExitCode = ExitStatus.Success,
                 KillReq = false,
                 IsWaited = false,
                 Thread = null,
@@ -141,7 +139,7 @@ public static class PManager
             catch (Exception ex)
             {
                 OutputInfo.Error($"[PROCESS] PID: {pid} NAME: {name} error: {ex.Message}");
-                Exit(pid, ErrCode);
+                Exit(pid, ExitStatus.Failure);
             }
             finally
             {
@@ -268,7 +266,7 @@ public static class PManager
 
                 p.OutputBuffer = output;
                 p.StdoutBuffer = null;
-                p.ExitCode = p.RequestedExitCode ?? (p.KillReq ? KillCode : 0);
+                p.ExitCode = p.RequestedExitCode ?? (p.KillReq ? ExitStatus.Killed : ExitStatus.Success);
                 p.State = PState.Zombie;
                 if (p.ParentPid == KernelPid && !p.IsWaited) reapPending = true;
             }

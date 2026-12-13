@@ -5,7 +5,6 @@ using Novellium.IO;
 using Novellium.System;
 using Novellium.Process;
 using Novellium.Commands;
-using Novellium.Tests;
 
 namespace Novellium;
 
@@ -13,21 +12,59 @@ public class Kernel : Sys.Kernel
 {
     protected override void BeforeRun()
     {
-        Init.Start();
-        Init.ShowMotd();
-
-        PManager.Start("novsh", [], Novsh.Run, 1);
+        try
+        {
+            Init.Start();
+            Init.ShowMotd();
+            if (PManager.Start("novsh", [], Novsh.Run, PManager.KernelPid) <= 0)
+                throw new InvalidOperationException("Cannot start novsh");
+        }
+        catch (Exception ex)
+        {
+            Panic("boot", ex);
+            throw;
+        }
     }
 
     protected override void Run()
     {
-        PManager.ReapOrphans();
-        Sys.Power.Halt();
+        try
+        {
+            PManager.ReapOrphans();
+            Sys.Power.Halt();
+        }
+        catch (Exception ex)
+        {
+            Panic("run", ex);
+            throw;
+        }
     }
 
     protected override void AfterRun()
     {
-        Output.WriteLine();
-        OutputInfo.Info("Novellium stopped.");
+        try
+        {
+            Output.WriteLine();
+            OutputInfo.Info("Novellium stopped.");
+        }
+        catch (Exception ex)
+        {
+            Panic("shutdown", ex);
+            throw;
+        }
+    }
+
+    // Keep fatal diagnostics independent of the filesystem, syslogd and shell capture.
+    private static void Panic(string phase, Exception error)
+    {
+        try
+        {
+            TestReport.Emit($"panic {phase} {error.Message}");
+            Output.WriteDirectLine($"KERNEL PANIC [{phase}] {error.Message}", ConsoleColor.Red);
+        }
+        catch
+        {
+            // The caller rethrows the original exception into Cosmos.
+        }
     }
 }

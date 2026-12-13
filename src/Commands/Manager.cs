@@ -78,9 +78,9 @@ public static class CManager
         if (error != null)
         {
             Output.WriteLine($"novsh: {error}", ConsoleColor.Red);
-            return 2;
+            return ExitStatus.Usage;
         }
-        int status = 0;
+        int status = ExitStatus.Success;
         bool conditional = false;
         foreach (var command in commands)
         {
@@ -99,7 +99,7 @@ public static class CManager
             if (CmdRegistry.Get(stage.Args[0]) is { Name: "test" } entry && !IsHelpRequest(entry, stage.Args))
             {
                 Output.WriteLine("test: run the test suite in the foreground.", ConsoleColor.Yellow);
-                return 2;
+                return ExitStatus.Usage;
             }
         }
         var first = pipeline.Stages[0];
@@ -115,11 +115,11 @@ public static class CManager
         if (pid <= 0)
         {
             Output.WriteLine("novsh: cannot start background job", ConsoleColor.Red);
-            return 1;
+            return ExitStatus.Failure;
         }
 
         JManager.Add(pid, input);
-        return 0;
+        return ExitStatus.Success;
     }
 
     private static int ExecutePipeline(Pipeline pipeline, int parentPid)
@@ -129,10 +129,10 @@ public static class CManager
             return StreamPipeline(stages, parentPid);
 
         string? stdin = null;
-        int status = 0;
+        int status = ExitStatus.Success;
         for (int i = 0; i < stages.Count; i++)
         {
-            if (PManager.IsKillReq(parentPid)) return 137;
+            if (PManager.IsKillReq(parentPid)) return ExitStatus.Killed;
             status = ExecuteStage(stages[i], parentPid, stdin, i < stages.Count - 1, out stdin);
         }
         return status;
@@ -149,34 +149,34 @@ public static class CManager
             if (inFile.Length == 0 || !VfsManager.TryStat(path, out var stat) || stat.IsDirectory)
             {
                 Output.WriteLine($"novsh: cannot read '{inFile}'", ConsoleColor.Red);
-                return 1;
+                return ExitStatus.Failure;
             }
             stdin = ReadFileText(path);
         }
 
         string[] args = stage.Args;
-        if (args.Length == 0) return 2;
+        if (args.Length == 0) return ExitStatus.Usage;
 
         CmdEntry? entry = CmdRegistry.Get(args[0]);
         if (entry == null)
         {
             Output.WriteLine($"Unknown command: {args[0]}. Type help to list commands.", ConsoleColor.White);
-            return 127;
+            return ExitStatus.CommandNotFound;
         }
 
         bool capture = pipeOutput || outFile != null;
-        int status = 0;
+        int status = ExitStatus.Success;
         string output = "";
         if (entry.IsBuiltin)
         {
             PInfo? process = PManager.Get(parentPid);
-            if (process == null) return 1;
+            if (process == null) return ExitStatus.Failure;
             string savedInput = process.StdinText;
             var savedBuffer = process.StdoutBuffer;
             int savedStatus = process.BuiltinStatus;
             process.StdinText = stdin ?? "";
             process.StdoutBuffer = capture ? new StringBuilder() : null;
-            process.BuiltinStatus = 0;
+            process.BuiltinStatus = ExitStatus.Success;
             try
             {
                 RunCommand(entry, parentPid, args);
@@ -186,7 +186,7 @@ public static class CManager
             catch (Exception ex)
             {
                 OutputInfo.Error($"Builtin {entry.Name} error: {ex.Message}");
-                status = 1;
+                status = ExitStatus.Failure;
             }
             finally
             {
@@ -199,8 +199,8 @@ public static class CManager
         {
             int pid = PManager.Start(entry.Name, args, (child, arguments) => RunCommand(entry, child, arguments),
                 parentPid, isWaited: true, stdinText: stdin, captureStdout: capture);
-            if (pid <= 0 || !PManager.Wait(parentPid, pid, out status, out output, forwardKill: true)) return 1;
-            if (PManager.IsKillReq(parentPid)) return 137;
+            if (pid <= 0 || !PManager.Wait(parentPid, pid, out status, out output, forwardKill: true)) return ExitStatus.Failure;
+            if (PManager.IsKillReq(parentPid)) return ExitStatus.Killed;
         }
 
         if (outFile == null)
@@ -210,7 +210,7 @@ public static class CManager
         else if (outFile.Length == 0 || !WriteFileText(outFile, output, append))
         {
             Output.WriteLine($"novsh: cannot write '{outFile}'", ConsoleColor.Red);
-            return 1;
+            return ExitStatus.Failure;
         }
 
         return status;
@@ -276,7 +276,7 @@ public static class CManager
                     RunCommand(CmdRegistry.Get(stage.Args[0])!, child, stage.Args);
                     if (pipe.Consume == null && !pipe.Closed)
                     {
-                        PManager.Exit(child, 1);
+                        PManager.Exit(child, ExitStatus.Failure);
                         return;
                     }
                     next = pipe;
@@ -287,16 +287,16 @@ public static class CManager
                 if (!pipes[0].Stopped)
                     RunCommand(CmdRegistry.Get(source.Args[0])!, child, source.Args);
                 foreach (var pipe in pipes) pipe.Complete();
-                PManager.Exit(child, PManager.IsKillReq(child) ? 137 : pipes[last - 1].Status);
+                PManager.Exit(child, PManager.IsKillReq(child) ? ExitStatus.Killed : pipes[last - 1].Status);
             }
             finally { TextPipe.Input = TextPipe.Output = null; }
         }, parent, isWaited: true, captureStdout: target != null);
-        if (pid <= 0 || !PManager.Wait(parent, pid, out int status, out string result, forwardKill: true)) return 1;
-        if (PManager.IsKillReq(parent) || status == 137) return 137;
+        if (pid <= 0 || !PManager.Wait(parent, pid, out int status, out string result, forwardKill: true)) return ExitStatus.Failure;
+        if (PManager.IsKillReq(parent) || status == ExitStatus.Killed) return ExitStatus.Killed;
         if (target != null && !WriteFileText(target, result, stages[last].Append))
         {
             Output.WriteLine($"novsh: cannot write '{target}'", ConsoleColor.Red);
-            return 1;
+            return ExitStatus.Failure;
         }
         return status;
     }

@@ -14,7 +14,7 @@ public static class Ps
 
     public static void Help()
     {
-        Output.WriteLine("Usage: ps [OPTION]...", ConsoleColor.White);
+        Output.WriteLine("Usage: ps", ConsoleColor.White);
         Output.WriteLine("Report a snapshot of the current processes.", ConsoleColor.Gray);
         Output.WriteLine();
         Output.WriteLine("Options:", ConsoleColor.White);

@@ -21,7 +21,7 @@ public static class Tee
             {
                 Output.WriteLine($"tee: invalid option -- '{a}'", ConsoleColor.Red);
                 Output.WriteLine("Try 'tee --help' for more information.", ConsoleColor.Gray);
-                PManager.Exit(pid, 1);
+                PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
             else files.Add(a);
@@ -40,7 +40,7 @@ public static class Tee
             }
         }
 
-        if (hasError) PManager.Exit(pid, 1);
+        if (hasError) PManager.Exit(pid, ExitStatus.Failure);
     }
 
     public static void Help()

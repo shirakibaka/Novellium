@@ -15,7 +15,7 @@ using Novellium.Services;
 
 namespace Novellium.Tests;
 
-public static class MainTest
+public static partial class MainTest
 {
     private static int Running;
     private static int Passed, Failed;
@@ -37,7 +37,7 @@ public static class MainTest
 
     private static int Exec(string cmd) => CManager.Execute(cmd, PManager.CurrentPid);
 
-    public static bool Run()
+    public static bool Run(int seed = 0, int rounds = 0)
     {
         // The suite shares its result counters, output capture and /tmp paths.
         if (Interlocked.CompareExchange(ref Running, 1, 0) != 0)
@@ -48,7 +48,7 @@ public static class MainTest
 
         try
         {
-            return RunSuite();
+            return RunSuite(seed, rounds);
         }
         finally
         {
@@ -56,16 +56,16 @@ public static class MainTest
         }
     }
 
-    private static bool RunSuite()
+    private static bool RunSuite(int seed, int rounds)
     {
         Passed = 0; Failed = 0; FailedTests.Clear();
+        TestReport.Emit("start");
         Output.WriteDirectLine("Running Novellium Test Suite...", ConsoleColor.White);
 
         string oldCwd = CManager.CurrentDirectory;
         bool prevAutoReap = PManager.AutomaticOrphanReaping;
         bool prevPauseSyslog = Syslogd.PauseDiskFlushing;
 
-        List<TestBlock> blocks = new();
         try
         {
             PManager.AutomaticOrphanReaping = false;
@@ -73,20 +73,8 @@ public static class MainTest
             Output.StartCapture();
             try
             {
-                blocks.Add(RunBlock("Kernel & Core Subsystems", TestKernelAndSubsystems));
-                blocks.Add(RunBlock("Process & Job Lifecycle", TestProcessLifecycle));
-                blocks.Add(RunBlock("Path Normalization & Resolution", TestPathNormalization));
-                blocks.Add(RunBlock("Ext2 Filesystem Engine", TestExt2Filesystem));
-                blocks.Add(RunBlock("End-To-End Developer Workflow", TestE2EDeveloperWorkflow));
-                blocks.Add(RunBlock("cd & pwd Utility Tests", TestCdAndPwdCommands));
-                blocks.Add(RunBlock("File & Directory Operations", TestFileCommands));
-                blocks.Add(RunBlock("System Info & Utilities", TestSystemInfoUtilities));
-                blocks.Add(RunBlock("Unix Utilities & Redirection", TestUnixCoreutilsAndRedirection));
-                blocks.Add(RunBlock("find & tree Commands", TestFindAndTreeCommands));
-                blocks.Add(RunBlock("cp & mv Commands", TestCpAndMvCommands));
-                blocks.Add(RunBlock("Clock Cache Engine", TestClockCache));
-                blocks.Add(RunBlock("fallocate, dd & /dev/urandom", TestFallocateAndDdCommands));
-                blocks.Add(RunBlock("VFS Global 128MB Cache Integration", TestVfsGlobalCache));
+                if (rounds > 0) RunStress(rounds);
+                else RunGroups(seed);
             }
             finally
             {
@@ -123,7 +111,62 @@ public static class MainTest
             }
         }
         Output.WriteDirectLine();
+        TestReport.Emit($"total {Passed} {Failed}");
         return Failed == 0;
+    }
+
+    private static void RunGroups(int seed)
+    {
+        var groups = new (string Name, string[] Requires, string Title, Func<TestBlock> Run)[]
+        {
+            ("kernel", [], "Kernel & Core Subsystems", TestKernelAndSubsystems),
+            ("processes", ["kernel"], "Process & Job Lifecycle", TestProcessLifecycle),
+            ("paths", ["kernel"], "Path Normalization & Resolution", TestPathNormalization),
+            ("ext2", ["kernel"], "Ext2 Filesystem Engine", TestExt2Filesystem),
+            ("workflow", ["processes", "ext2", "cd", "files"], "End-To-End Developer Workflow", TestE2EDeveloperWorkflow),
+            ("cd", ["paths"], "cd & pwd Utility Tests", TestCdAndPwdCommands),
+            ("files", ["paths", "ext2"], "File & Directory Operations", TestFileCommands),
+            ("system", ["kernel"], "System Info & Utilities", TestSystemInfoUtilities),
+            ("unix", ["processes", "ext2"], "Unix Utilities & Redirection", TestUnixCoreutilsAndRedirection),
+            ("find", ["ext2", "files"], "find & tree Commands", TestFindAndTreeCommands),
+            ("copy", ["ext2", "files"], "cp & mv Commands", TestCpAndMvCommands),
+            ("clock", ["kernel"], "Clock Cache Engine", TestClockCache),
+            ("dd", ["ext2", "clock"], "fallocate, dd & /dev/urandom", TestFallocateAndDdCommands),
+            ("vfs", ["ext2", "clock"], "VFS Global 128MB Cache Integration", TestVfsGlobalCache),
+        };
+        if (seed != 0) TestReport.Emit($"shuffle {seed}");
+        uint random = (uint)seed;
+        List<string> done = new();
+        int[] ready = new int[groups.Length];
+        for (int step = 0; step < groups.Length; step++)
+        {
+            // Regression follows the original manifest, including workflow
+            // before the standalone cd/files checks. Only shuffle uses the DAG.
+            int index = step;
+            if (seed != 0)
+            {
+                int count = 0;
+                for (int i = 0; i < groups.Length; i++)
+                {
+                    if (done.Contains(groups[i].Name)) continue;
+                    bool available = true;
+                    foreach (string dep in groups[i].Requires)
+                        if (!done.Contains(dep)) available = false;
+                    if (available) ready[count++] = i;
+                }
+                if (count == 0) throw new InvalidOperationException("Cycle in test dependencies");
+                random ^= random << 13;
+                random ^= random >> 17;
+                random ^= random << 5;
+                index = ready[(int)(random % (uint)count)];
+            }
+            var group = groups[index];
+            if (seed != 0) TestReport.Emit("group " + group.Name);
+            CManager.CurrentDirectory = "/";
+            CurBlock = null;
+            RunBlock(group.Title, group.Run);
+            done.Add(group.Name);
+        }
     }
 
     private static TestBlock RunBlock(string title, Func<TestBlock> func)
@@ -145,6 +188,7 @@ public static class MainTest
         {
             b = CurBlock ?? new TestBlock(title);
             Failed++;
+            TestReport.Emit($"exception {title} {ex.Message}");
             FailedTests.Add($"{title}: {ex.Message}");
             b.Items.Add((false, $"Suite exception: {ex.Message}"));
         }
@@ -498,33 +542,21 @@ public static class MainTest
 
         Check(Exec("df") == 0 && Exec("df -h") == 0, "df default & df -h");
         Check(Exec("uname -a") == 0 && Exec("uname -srm") == 0, "uname all flags & combined");
-        Check(Exec("uptime") == 0 && Exec("uptime -p") == 0, "uptime default & uptime -p");
+        Check(Exec("uptime") == 0 && Exec("uptime --help") == 0, "uptime default & help");
         Check(Exec("free -m") == 0 && Exec("free -h") == 0 && Exec("free --human") == 0, "free -m, -h, --human");
         Check(Exec("dmesg") == 0 && Exec("dmesg -h") == 0, "dmesg & dmesg -h");
         Check(Exec("clear") == 0 && Exec("clear --help") == 0, "clear & clear --help");
 
-        string[] topics = ["ls", "cat", "cd", "pwd", "touch", "mkdir", "rm", "rmdir", "df", "stat", "uname", "uptime", "free", "ps", "jobs", "kill", "wait", "sleep", "help", "dmesg", "clear", "test", "find", "tree", "cp", "mv"];
-        bool helpOk = true;
-        foreach (string t in topics)
+        bool helpOk = true, flagsOk = true;
+        foreach (CmdEntry entry in CmdRegistry.GetAll())
         {
-            if (Exec($"help {t}") != 0) { helpOk = false; break; }
+            if (Exec($"help {entry.Name}") != ExitStatus.Success) helpOk = false;
+            if (Exec($"{entry.Name} --help") != ExitStatus.Success) flagsOk = false;
+            if (entry.Name is not ("df" or "free") && Exec($"{entry.Name} -h") != ExitStatus.Success)
+                flagsOk = false;
         }
-        Check(helpOk, "help builtin topics (26)");
-
-        string[] cmdHelps = [
-            "ps --help", "jobs -h", "kill --help", "wait -h", "sleep --help",
-            "dmesg -h", "cat --help", "cd -h", "pwd --help", "touch -h",
-            "mkdir --help", "rm -h", "rmdir --help", "stat --help", "uname -h",
-            "uptime --help", "free -h", "clear -h", "clear --help", "test -h", "test --help",
-            "find --help", "find -h", "tree --help", "tree -h",
-            "cp --help", "cp -h", "mv --help", "mv -h"
-        ];
-        bool flagsOk = true;
-        foreach (string c in cmdHelps)
-        {
-            if (Exec(c) != 0) { flagsOk = false; break; }
-        }
-        Check(flagsOk, "Universal -h/--help flags (29)");
+        Check(helpOk, "help for every registered command");
+        Check(flagsOk, "Registered command help flags");
 
         return block;
     }
@@ -873,6 +905,7 @@ public static class MainTest
 
     private static void RecordCheck(string name, bool condition)
     {
+        TestReport.Emit($"check {Passed + Failed + 1} {(condition ? 1 : 0)} {name}");
         if (condition)
         {
             Passed++;

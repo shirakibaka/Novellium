@@ -37,7 +37,7 @@ public static class Dd
         if (string.IsNullOrEmpty(inFile) && string.IsNullOrEmpty(outFile))
         {
             Help();
-            PManager.Exit(pid, 1);
+            PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
 
@@ -46,7 +46,7 @@ public static class Dd
         if (blockSize <= 0 || count < 0 || (count != long.MaxValue && count > long.MaxValue / blockSize))
         {
             Output.WriteLine("dd: invalid size or count", ConsoleColor.Red);
-            PManager.Exit(pid, 1);
+            PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
         long limit = count == long.MaxValue ? (generated ? blockSize : long.MaxValue) : blockSize * count;
@@ -104,7 +104,7 @@ public static class Dd
         if (!(stdout ? Copy(null) : VfsIO.Replace(CManager.ResolvePath(outFile!), Copy)))
         {
             Output.WriteLine("dd: copy failed", ConsoleColor.Red);
-            PManager.Exit(pid, 1);
+            PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
         if (stdout) Output.WriteLine();
@@ -145,10 +145,11 @@ public static class Dd
 
     public static void Help()
     {
-        Output.WriteLine("Usage: dd [OPERAND]...", ConsoleColor.White);
+        Output.WriteLine("Usage: dd [if=FILE] [of=FILE] [bs=BYTES] [count=N]", ConsoleColor.White);
         Output.WriteLine("Copy a file, converting and formatting according to the operands.", ConsoleColor.Gray);
         Output.WriteLine();
         Output.WriteLine("Operands:", ConsoleColor.White);
+        Output.WriteLine("  Specify at least one of if= or of=.", ConsoleColor.Gray);
         Output.WriteLine("  if=FILE    read from FILE instead of standard input (e.g. /dev/urandom, /dev/zero)", ConsoleColor.Gray);
         Output.WriteLine("  of=FILE    write to FILE instead of standard output", ConsoleColor.Gray);
         Output.WriteLine("  bs=BYTES   read and write up to BYTES bytes at a time (default: 512)", ConsoleColor.Gray);

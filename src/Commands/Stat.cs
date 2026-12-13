@@ -21,7 +21,7 @@ public static class Stat
             {
                 Output.WriteLine($"stat: invalid option -- '{a}'", ConsoleColor.Red);
                 Output.WriteLine("Try 'stat --help' for more information.", ConsoleColor.Gray);
-                PManager.Exit(pid, 1);
+                PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
             targets.Add(a);
@@ -31,7 +31,7 @@ public static class Stat
         {
             Output.WriteLine("usage: stat [OPTION]... FILE...", ConsoleColor.Yellow);
             Output.WriteLine("Try 'stat --help' for more information.", ConsoleColor.Gray);
-            PManager.Exit(pid, 1);
+            PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
 
@@ -59,7 +59,7 @@ public static class Stat
             Output.WriteLine($"Change: {st.Ctime.TvSec} (epoch)", ConsoleColor.DarkGray);
         }
 
-        if (hasError) PManager.Exit(pid, 1);
+        if (hasError) PManager.Exit(pid, ExitStatus.Failure);
     }
 
     public static void Help()

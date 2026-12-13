@@ -26,7 +26,7 @@ public static class Grep
             {
                 Output.WriteLine($"grep: invalid option -- '{a}'", ConsoleColor.Red);
                 Output.WriteLine("Try 'grep --help' for more information.", ConsoleColor.Gray);
-                PManager.Exit(pid, 1);
+                PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
             else if (pattern == null) pattern = a;
@@ -37,7 +37,7 @@ public static class Grep
         {
             Output.WriteLine("usage: grep [OPTION]... PATTERN [FILE]...", ConsoleColor.Yellow);
             Output.WriteLine("Try 'grep --help' for more information.", ConsoleColor.Gray);
-            PManager.Exit(pid, 1);
+            PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
 
@@ -58,11 +58,11 @@ public static class Grep
                         Output.WriteLine(lineNum ? $"{number}:{line}" : line);
                     }
                     return true;
-                }, () => pipe.Status = matched ? 0 : 1);
+                }, () => pipe.Status = matched ? ExitStatus.Success : ExitStatus.Failure);
                 return;
             }
             string stdin = Output.GetStdin();
-            if (!ProcessText(stdin, pattern, comp, invert, lineNum, prefix: null)) PManager.Exit(pid, 1);
+            if (!ProcessText(stdin, pattern, comp, invert, lineNum, prefix: null)) PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
 
@@ -74,7 +74,7 @@ public static class Grep
             if (!Cosmos.Kernel.System.Vfs.VfsManager.TryStat(path, out var st) || st.IsDirectory)
             {
                 Output.WriteLine($"grep: '{f}': No such file or directory", ConsoleColor.Red);
-                PManager.Exit(pid, 1);
+                PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
             int number = 0;
@@ -88,11 +88,11 @@ public static class Grep
             }))
             {
                 Output.WriteLine($"grep: read failed: {f}", ConsoleColor.Red);
-                PManager.Exit(pid, 1);
+                PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
         }
-        if (!found) PManager.Exit(pid, 1);
+        if (!found) PManager.Exit(pid, ExitStatus.Failure);
     }
 
     private static bool ProcessText(string text, string pattern, StringComparison comp, bool invert, bool lineNum, string? prefix)

@@ -23,7 +23,7 @@ public static class Mkdir
             {
                 Output.WriteLine($"mkdir: invalid option -- '{a}'", ConsoleColor.Red);
                 Output.WriteLine("Try 'mkdir --help' for more information.", ConsoleColor.Gray);
-                PManager.Exit(pid, 1);
+                PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
             else dirs.Add(a);
@@ -33,7 +33,7 @@ public static class Mkdir
         {
             Output.WriteLine("usage: mkdir [OPTION]... DIRECTORY...", ConsoleColor.Yellow);
             Output.WriteLine("Try 'mkdir --help' for more information.", ConsoleColor.Gray);
-            PManager.Exit(pid, 1);
+            PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
 
@@ -61,7 +61,7 @@ public static class Mkdir
             }
         }
 
-        if (hasError) PManager.Exit(pid, 1);
+        if (hasError) PManager.Exit(pid, ExitStatus.Failure);
     }
 
     private static bool MakeParents(string path)

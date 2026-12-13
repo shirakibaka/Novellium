@@ -1,4 +1,4 @@
-// Touch.cs — touch command: create empty files or update timestamps
+// Touch.cs — touch command: create missing files
 using System;
 using System.Collections.Generic;
 using Cosmos.Kernel.HAL.Vfs;
@@ -21,7 +21,7 @@ public static class Touch
             {
                 Output.WriteLine($"touch: invalid option -- '{a}'", ConsoleColor.Red);
                 Output.WriteLine("Try 'touch --help' for more information.", ConsoleColor.Gray);
-                PManager.Exit(pid, 1);
+                PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
             files.Add(a);
@@ -46,13 +46,13 @@ public static class Touch
             }
         }
 
-        if (hasError) PManager.Exit(pid, 1);
+        if (hasError) PManager.Exit(pid, ExitStatus.Failure);
     }
 
     public static void Help()
     {
         Output.WriteLine("Usage: touch [OPTION]... FILE...", ConsoleColor.White);
-        Output.WriteLine("Update the access and modification times of each FILE, or create it if non-existent.", ConsoleColor.Gray);
+        Output.WriteLine("Create missing files. Existing files are left unchanged.", ConsoleColor.Gray);
         Output.WriteLine();
         Output.WriteLine("Options:", ConsoleColor.White);
         Output.WriteLine("  -h, --help    display this help and exit", ConsoleColor.Gray);

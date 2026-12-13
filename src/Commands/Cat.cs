@@ -25,7 +25,7 @@ public static class Cat
             {
                 Output.WriteLine($"cat: invalid option -- '{a}'", ConsoleColor.Red);
                 Output.WriteLine("Try 'cat --help' for more information.", ConsoleColor.Gray);
-                PManager.Exit(pid, 1);
+                PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
             else files.Add(a);
@@ -86,7 +86,7 @@ public static class Cat
             else if (!num && !newline) Output.WriteLine();
         }
 
-        if (hasError) PManager.Exit(pid, 1);
+        if (hasError) PManager.Exit(pid, ExitStatus.Failure);
     }
 
     public static void Help()

@@ -24,7 +24,7 @@ public static class Df
             {
                 Output.WriteLine($"df: invalid option -- '{a}'", ConsoleColor.Red);
                 Output.WriteLine("Try 'df --help' for more information.", ConsoleColor.Gray);
-                PManager.Exit(pid, 1);
+                PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
         }
@@ -32,7 +32,7 @@ public static class Df
         if (!VfsManager.TryStatFs("/", out VfsStatFs st))
         {
             Output.WriteLine("df: failed to get filesystem statistics", ConsoleColor.Red);
-            PManager.Exit(pid, 1);
+            PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
 

@@ -26,6 +26,7 @@ public static class Init
     public static void Start()
     {
         if (IsBoot) return;
+        TestReport.Emit("boot");
 
         OutputInfo.Info("Starting Novellium");
 
@@ -37,6 +38,7 @@ public static class Init
 
         OutputInfo.Info("Initializing filesystem...");
         _rootMountError = InitFs();
+        TestReport.Emit(_rootMountError == null ? "mounted" : "mount-error " + _rootMountError);
 
         OutputInfo.Info("Initializing services...");
         OutputInfo.Info("Starting syslog daemon...");
