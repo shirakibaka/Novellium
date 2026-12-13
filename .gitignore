@@ -29,3 +29,5 @@ disk
 *.sln.docstates
 .DS_Store
 Thumbs.db
+
+/docs/
