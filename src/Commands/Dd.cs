@@ -1,6 +1,6 @@
 // Dd.cs — dd command: convert and copy a file with block cache integration
 using System;
-using System.IO;
+using System.Text;
 using Cosmos.Kernel.HAL.Vfs;
 using Cosmos.Kernel.System.Vfs;
 using Novellium.IO;
@@ -17,16 +17,16 @@ public static class Dd
     {
         string? inFile = null;
         string? outFile = null;
-        int blockSize = 512;
-        int count = -1;
+        long blockSize = 512;
+        long count = long.MaxValue;
 
         for (int i = 1; i < args.Length; i++)
         {
             string a = args[i];
             if (a.StartsWith("if=")) inFile = a[3..];
             else if (a.StartsWith("of=")) outFile = a[3..];
-            else if (a.StartsWith("bs=")) blockSize = (int)ParseSize(a[3..]);
-            else if (a.StartsWith("count=")) count = (int)ParseSize(a[6..]);
+            else if (a.StartsWith("bs=")) blockSize = ParseSize(a[3..]);
+            else if (a.StartsWith("count=")) count = ParseSize(a[6..]);
             else if (a is "-h" or "--help")
             {
                 Help();
@@ -41,90 +41,79 @@ public static class Dd
             return;
         }
 
-        blockSize = Math.Max(1, blockSize);
-        int maxBlocks = (count > 0) ? count : 1;
-
-        byte[] totalInputBuffer;
-
-        // Input Processing
-        if (inFile is "/dev/urandom" or "urandom")
+        bool random = inFile is "/dev/urandom" or "urandom";
+        bool generated = random || inFile is "/dev/zero" or "zero";
+        if (blockSize <= 0 || count < 0 || (count != long.MaxValue && count > long.MaxValue / blockSize))
         {
-            totalInputBuffer = new byte[blockSize * maxBlocks];
-            Rnd.NextBytes(totalInputBuffer);
+            Output.WriteLine("dd: invalid size or count", ConsoleColor.Red);
+            PManager.Exit(pid, 1);
+            return;
         }
-        else if (inFile is "/dev/zero" or "zero")
+        long limit = count == long.MaxValue ? (generated ? blockSize : long.MaxValue) : blockSize * count;
+        long bytesToWrite = 0;
+        bool Copy(IVfsFileHandle? output)
         {
-            totalInputBuffer = new byte[blockSize * maxBlocks];
-        }
-        else if (!string.IsNullOrEmpty(inFile))
-        {
-            string inPath = CManager.ResolvePath(inFile);
-            if (!VfsCacheEngine.TryReadFile(inPath, out totalInputBuffer!) || totalInputBuffer == null)
+            var decoder = output == null ? Encoding.UTF8.GetDecoder() : null;
+            char[] chars = output == null ? new char[Encoding.UTF8.GetMaxCharCount(4096)] : Array.Empty<char>();
+            bool Send(byte[] buffer, int n, bool last)
             {
-                if (!VfsManager.TryStat(inPath, out VfsStat st) || st.IsDirectory)
+                if (PManager.IsKillReq(pid)) return false;
+                if (output != null)
                 {
-                    Output.WriteLine($"dd: failed to open '{inFile}': No such file or directory", ConsoleColor.Red);
-                    PManager.Exit(pid, 1);
-                    return;
+                    if (output.Write(buffer.AsSpan(0, n)) != n) return false;
                 }
-
-                if (!VfsManager.TryOpenFile(inPath, out var inHandle) || inHandle == null)
+                else
                 {
-                    Output.WriteLine($"dd: failed to open '{inFile}' for reading", ConsoleColor.Red);
-                    PManager.Exit(pid, 1);
-                    return;
+                    int used = decoder!.GetChars(buffer, 0, n, chars, 0, last);
+                    Output.Write(new string(chars, 0, used));
                 }
+                bytesToWrite += n;
+                return true;
+            }
 
-                using (inHandle)
+            if (!generated && !string.IsNullOrEmpty(inFile))
+            {
+                return VfsCacheEngine.Read(CManager.ResolvePath(inFile), pages =>
                 {
-                    int totalBytesToRead = (count > 0) ? Math.Min((int)st.Size, blockSize * maxBlocks) : (int)st.Size;
-                    totalInputBuffer = new byte[totalBytesToRead];
-                    int offset = 0;
-                    while (offset < totalBytesToRead)
+                    long end = Math.Min(limit, pages.Length);
+                    for (long i = 0; bytesToWrite < end; i++)
                     {
-                        long read = inHandle.Read(totalInputBuffer.AsSpan(offset));
-                        if (read <= 0)
-                        {
-                            Output.WriteLine($"dd: read failed: {inFile}", ConsoleColor.Red);
-                            PManager.Exit(pid, 1);
-                            return;
-                        }
-                        offset += (int)read;
+                        int n = pages.Load(i);
+                        if (n <= 0) return false;
+                        n = (int)Math.Min(n, end - bytesToWrite);
+                        if (!Send(pages.Buffer, n, bytesToWrite + n == end)) return false;
                     }
-                }
+                    return true;
+                });
             }
-        }
-        else
-        {
-            // Reading from Stdin
-            string stdinText = Output.GetStdin();
-            totalInputBuffer = global::System.Text.Encoding.UTF8.GetBytes(stdinText);
-        }
 
-        int recordsIn = (totalInputBuffer.Length + blockSize - 1) / blockSize;
-        if (count > 0 && recordsIn > count) recordsIn = count;
-        int bytesToWrite = Math.Min(totalInputBuffer.Length, recordsIn * blockSize);
-
-        // Output Processing
-        if (!string.IsNullOrEmpty(outFile))
-        {
-            string outPath = CManager.ResolvePath(outFile);
-            if (!VfsIO.Replace(outPath, h => bytesToWrite == 0 || h.Write(totalInputBuffer.AsSpan(0, bytesToWrite)) == bytesToWrite))
+            byte[] data = new byte[4096];
+            byte[]? stdin = generated ? null : Encoding.UTF8.GetBytes(Output.GetStdin());
+            long total = stdin == null ? limit : Math.Min(limit, stdin.Length);
+            while (bytesToWrite < total)
             {
-                Output.WriteLine($"dd: cannot write '{outFile}'", ConsoleColor.Red);
-                PManager.Exit(pid, 1);
-                return;
+                int n = (int)Math.Min(data.Length, total - bytesToWrite);
+                if (random) Rnd.NextBytes(data);
+                if (stdin != null) stdin.AsSpan((int)bytesToWrite, n).CopyTo(data);
+                if (!Send(data, n, bytesToWrite + n == total)) return false;
             }
+            return true;
         }
-        else
+
+        bool stdout = string.IsNullOrEmpty(outFile);
+        if (!(stdout ? Copy(null) : VfsIO.Replace(CManager.ResolvePath(outFile!), Copy)))
         {
-            Output.Write(global::System.Text.Encoding.UTF8.GetString(totalInputBuffer, 0, bytesToWrite));
-            Output.WriteLine();
+            Output.WriteLine("dd: copy failed", ConsoleColor.Red);
+            PManager.Exit(pid, 1);
+            return;
         }
+        if (stdout) Output.WriteLine();
+        long recordsIn = bytesToWrite / blockSize;
+        int partial = bytesToWrite % blockSize == 0 ? 0 : 1;
 
         // Print dd summary stats
-        Output.WriteLine($"{recordsIn}+0 records in", ConsoleColor.Gray);
-        Output.WriteLine($"{recordsIn}+0 records out", ConsoleColor.Gray);
+        Output.WriteLine($"{recordsIn}+{partial} records in", ConsoleColor.Gray);
+        Output.WriteLine($"{recordsIn}+{partial} records out", ConsoleColor.Gray);
         Output.Write($"{bytesToWrite} bytes ", ConsoleColor.Gray);
         Output.Write($"({FmtBytes(bytesToWrite)})", ConsoleColor.Green);
         Output.WriteLine(" copied", ConsoleColor.Gray);
@@ -143,8 +132,7 @@ public static class Dd
         else if (s.EndsWith("K")) { multiplier = 1024L; s = s[..^1]; }
         else if (s.EndsWith("B")) { multiplier = 1L; s = s[..^1]; }
 
-        if (long.TryParse(s, out long val)) return val * multiplier;
-        return 512;
+        return long.TryParse(s, out long val) && val >= 0 && val <= long.MaxValue / multiplier ? val * multiplier : -1;
     }
 
     private static string FmtBytes(long b)

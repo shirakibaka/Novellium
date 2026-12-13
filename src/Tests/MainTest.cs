@@ -801,6 +801,21 @@ public static class MainTest
         long finalHits = eng.Hits;
         Check(finalHits > initialHits, "Global VFS cache hits on grep/head/wc utility chain");
 
+        string multi = "one\n" + new string('x', 4091) + "я\nlast\n";
+        Check(CManager.WriteFileText(testFile, multi, false), "Write two pages with split UTF-8");
+        eng.ResetStats();
+        Check(Exec($"head -n 1 {testFile}") == 0 && eng.Misses == 1 && eng.Hits == 0,
+            "head stops after first page");
+        Check(Exec($"wc -c {testFile}") == 0 && eng.Misses == 1 && eng.Hits == 0,
+            "wc -c skips data pages");
+        string last = "";
+        Check(FileText.Lines(testFile, 1, line => last = line, tail: true) && last == "last"
+            && eng.Misses == 2, "tail seeks directly to the last page");
+        VfsCacheEngine.Engine.Invalidate(VfsCacheEngine.ComputeKey(testFile, 1));
+        eng.ResetStats();
+        Check(CManager.ReadFileText(testFile) == multi && eng.Hits == 1 && eng.Misses == 1,
+            "Partial hit reads only missing page and preserves split UTF-8");
+
         // 6. Overwrite invalidation test
         Check(Exec($"echo \"Updated Content\" > {testFile}") == 0, "echo > file overwrite invalidates cache");
         Check(CManager.ReadFileText(testFile).Contains("Updated Content"), "ReadFileText reads updated content after invalidation");

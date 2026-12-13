@@ -70,43 +70,20 @@ public static class Cat
                 continue;
             }
 
-            string content;
-            if (VfsCacheEngine.TryReadFile(path, out var cachedData) && cachedData != null)
-            {
-                content = Encoding.UTF8.GetString(cachedData);
-            }
-            else
-            {
-                if (!VfsManager.TryOpenFile(path, out var h) || h == null)
+            bool newline = false;
+            bool ok = num
+                ? FileText.Lines(path, int.MaxValue, text => Output.WriteLine($"{line++,6}  {text}"))
+                : FileText.Chunks(path, chunk =>
                 {
-                    Output.WriteLine($"cat: {f}: Cannot open file", ConsoleColor.Red);
-                    hasError = true;
-                    continue;
-                }
-
-                using (h)
-                {
-                    byte[] buf = new byte[(int)st.Size];
-                    long read = h.Read(buf);
-                    content = Encoding.UTF8.GetString(buf, 0, (int)read);
-                }
-            }
-
-            if (!num)
+                    Output.Write(chunk);
+                    newline = chunk.EndsWith('\n');
+                });
+            if (!ok)
             {
-                Output.Write(content);
-                if (!content.EndsWith('\n')) Output.WriteLine();
+                Output.WriteLine($"cat: read failed: {f}", ConsoleColor.Red);
+                hasError = true;
             }
-            else
-            {
-                string[] lines = content.Split('\n');
-                for (int j = 0; j < lines.Length; j++)
-                {
-                    if (j == lines.Length - 1 && string.IsNullOrEmpty(lines[j])) break;
-                    Output.WriteLine($"{line,6}  {lines[j]}");
-                    line++;
-                }
-            }
+            else if (!num && !newline) Output.WriteLine();
         }
 
         if (hasError) PManager.Exit(pid, 1);

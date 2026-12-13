@@ -49,7 +49,12 @@ public static class Head
                 return;
             }
             if (files.Count > 1) Output.WriteLine($"==> {f} <==");
-            PrintHead(CManager.ReadFileText(f), count);
+            if (!FileText.Lines(path, count, line => Output.WriteLine(line), tail: false))
+            {
+                Output.WriteLine($"head: read failed: {f}", ConsoleColor.Red);
+                PManager.Exit(pid, 1);
+                return;
+            }
         }
     }
 

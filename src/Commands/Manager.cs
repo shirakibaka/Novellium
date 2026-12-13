@@ -46,22 +46,8 @@ public static class CManager
     public static string ReadFileText(string path)
     {
         string full = ResolvePath(path);
-        if (VfsCacheEngine.TryReadFile(full, out var bytes) && bytes != null)
-        {
-            return Encoding.UTF8.GetString(bytes);
-        }
-
-        if (!VfsManager.TryStat(full, out VfsStat st) || st.IsDirectory) return string.Empty;
-        if (!VfsManager.TryOpenFile(full, out var h) || h == null) return string.Empty;
-        using (h)
-        {
-            byte[] buf = new byte[1024];
-            StringBuilder sb = new();
-            long read;
-            while ((read = h.Read(buf)) > 0)
-                sb.Append(Encoding.UTF8.GetString(buf, 0, (int)read));
-            return sb.ToString();
-        }
+        var text = new StringBuilder();
+        return FileText.Chunks(full, chunk => text.Append(chunk)) ? text.ToString() : string.Empty;
     }
 
     public static bool WriteFileText(string path, string text, bool append)

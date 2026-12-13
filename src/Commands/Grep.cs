@@ -61,8 +61,20 @@ public static class Grep
                 PManager.Exit(pid, 1);
                 return;
             }
-            string text = CManager.ReadFileText(f);
-            found |= ProcessText(text, pattern, comp, invert, lineNum, prefix: showPrefix ? f : null);
+            int number = 0;
+            if (!FileText.Lines(path, int.MaxValue, line =>
+            {
+                number++;
+                if (line.Contains(pattern, comp) == invert) return;
+                found = true;
+                string prefix = showPrefix ? f + ":" : "";
+                Output.WriteLine(prefix + (lineNum ? number + ":" : "") + line);
+            }))
+            {
+                Output.WriteLine($"grep: read failed: {f}", ConsoleColor.Red);
+                PManager.Exit(pid, 1);
+                return;
+            }
         }
         if (!found) PManager.Exit(pid, 1);
     }

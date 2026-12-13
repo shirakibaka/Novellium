@@ -41,7 +41,7 @@ public static class Wc
             return;
         }
 
-        int totLines = 0, totWords = 0, totBytes = 0;
+        long totLines = 0, totWords = 0, totBytes = 0;
         foreach (string f in files)
         {
             string path = CManager.ResolvePath(f);
@@ -51,8 +51,15 @@ public static class Wc
                 PManager.Exit(pid, 1);
                 return;
             }
-            string text = CManager.ReadFileText(f);
-            var (l, w, b) = CountText(text);
+            long b = (long)st.Size;
+            var counts = new Counts();
+            if ((linesOnly || wordsOnly) && !FileText.Chunks(path, counts.Add))
+            {
+                Output.WriteLine($"wc: read failed: {f}", ConsoleColor.Red);
+                PManager.Exit(pid, 1);
+                return;
+            }
+            long l = counts.Lines, w = counts.Words;
             totLines += l; totWords += w; totBytes += b;
             PrintCounts(l, w, b, f, linesOnly, wordsOnly, bytesOnly);
         }
@@ -63,25 +70,34 @@ public static class Wc
         }
     }
 
-    private static (int lines, int words, int bytes) CountText(string text)
+    private sealed class Counts
     {
-        if (string.IsNullOrEmpty(text)) return (0, 0, 0);
-        byte[] bytes = Encoding.UTF8.GetBytes(text);
-        string[] rawLines = text.Split('\n');
-        int lineCount = rawLines.Length;
-        if (text.EndsWith('\n')) lineCount--;
+        private bool inWord, partial;
+        private long breaks;
+        public long Lines => breaks + (partial ? 1 : 0);
+        public long Words { get; private set; }
 
-        string[] words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        return (lineCount, words.Length, bytes.Length);
+        public void Add(string chunk)
+        {
+            foreach (char c in chunk)
+            {
+                partial = c != '\n';
+                if (!partial) breaks++;
+                bool word = !char.IsWhiteSpace(c);
+                if (word && !inWord) Words++;
+                inWord = word;
+            }
+        }
     }
 
     private static void CountAndPrint(string text, string? label, bool l, bool w, bool b)
     {
-        var (lines, words, bytes) = CountText(text);
-        PrintCounts(lines, words, bytes, label, l, w, b);
+        var counts = new Counts();
+        counts.Add(text);
+        PrintCounts(counts.Lines, counts.Words, Encoding.UTF8.GetByteCount(text), label, l, w, b);
     }
 
-    private static void PrintCounts(int lines, int words, int bytes, string? label, bool showL, bool showW, bool showB)
+    private static void PrintCounts(long lines, long words, long bytes, string? label, bool showL, bool showW, bool showB)
     {
         StringBuilder sb = new();
         if (showL) sb.Append($"{lines,8} ");

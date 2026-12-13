@@ -49,7 +49,12 @@ public static class Tail
                 return;
             }
             if (files.Count > 1) Output.WriteLine($"==> {f} <==");
-            PrintTail(CManager.ReadFileText(f), count);
+            if (!FileText.Lines(path, count, line => Output.WriteLine(line), tail: true))
+            {
+                Output.WriteLine($"tail: read failed: {f}", ConsoleColor.Red);
+                PManager.Exit(pid, 1);
+                return;
+            }
         }
     }
 
