@@ -32,7 +32,7 @@ public static class Dmesg
         IReadOnlyList<LogEntry> logs = Syslogd.GetRecentLogs(clear);
         if (logs.Count == 0)
         {
-            Output.WriteLine("dmesg: log buffer is empty", ConsoleColor.DarkGray);
+            Output.WriteLine("dmesg: log buffer is empty", ConsoleColor.Gray);
         }
         else
         {
@@ -43,17 +43,10 @@ public static class Dmesg
             foreach (var log in logs)
             {
                 string time = $"[{log.Timestamp.Year:D4}-{log.Timestamp.Month:D2}-{log.Timestamp.Day:D2} {log.Timestamp.Hour:D2}:{log.Timestamp.Minute:D2}:{log.Timestamp.Second:D2}]";
-                Output.Write(time + " ", ConsoleColor.DarkGray);
+                Output.Write(time + " ", ConsoleColor.Gray);
 
-                var (col, tag) = log.Level switch
-                {
-                    LogLevel.Ok => (ConsoleColor.Green, "OK"),
-                    LogLevel.Info => (ConsoleColor.Cyan, "INFO"),
-                    LogLevel.Warning => (ConsoleColor.Yellow, "WARN"),
-                    LogLevel.Error => (ConsoleColor.Red, "ERROR"),
-                    LogLevel.Debug => (ConsoleColor.Magenta, "DEBUG"),
-                    _ => (ConsoleColor.White, "LOG")
-                };
+                string tag = LevelTag(log.Level);
+                ConsoleColor col = ConsoleColor.White;
 
                 int leftPadding = (LevelWidth - tag.Length) / 2;
                 string centeredTag = tag.PadLeft(tag.Length + leftPadding).PadRight(LevelWidth);
@@ -68,6 +61,16 @@ public static class Dmesg
             Output.WriteLine("dmesg: log buffer cleared", ConsoleColor.Yellow);
         }
     }
+
+    internal static string LevelTag(LogLevel level) => level switch
+    {
+        LogLevel.Ok => "OK",
+        LogLevel.Info => "INFO",
+        LogLevel.Warning => "WARN",
+        LogLevel.Error => "ERROR",
+        LogLevel.Debug => "DEBUG",
+        _ => "LOG"
+    };
 
     public static void Help()
     {

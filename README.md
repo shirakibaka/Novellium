@@ -12,6 +12,13 @@ Novellium is an x86_64 operating system built on Cosmos Gen3 (.NET NativeAOT) us
 
 ## Commands
 
+Run `dashboard` at the novsh prompt to view the current directory, system
+log and jobs. Use Tab or Shift+Tab to switch panels, 1–3 to select a panel,
+R to refresh and Esc to return to novsh.
+
+The console uses [Spleen 8×16](Fonts/README.md) with CP437 box-drawing
+glyphs for the dashboard frames.
+
 Use `help` for the registry, `help NAME` or `NAME --help` for details.
 The short form `-h` also shows help except for `df` and `free`, where it
 selects human-readable sizes.
@@ -19,6 +26,7 @@ selects human-readable sizes.
 | Command syntax | Purpose |
 |---|---|
 | `help [command]` | List registered commands or show help for one command |
+| `dashboard` | Open the interactive directory, system log and jobs dashboard |
 | `ls [-al1] [path]...` | List directory contents |
 | `cat [-n] [file]...` | Concatenate and display files |
 | `cd [directory]` | Change the current working directory |
@@ -133,6 +141,10 @@ Keep the source image idle during the run. From the repository root:
 python3 tools/test.py --runs 10
 ```
 
+If another VM has the raw disk open, extract an independent copy from
+`disk.gz` and pass its path through `--disk-image`. The runner creates a
+fresh qcow2 overlay per boot and checks the backing image hash.
+
 The VS Code task **Regression x64 (10 boots)** runs the same command.
 Defaults are one boot, `--boot-timeout 60` and `--test-timeout 300` (seconds).
 
@@ -178,3 +190,18 @@ timeout and forced termination. Results are saved under `negative/`.
 The suite pauses syslogd disk flushing. These results do not cover concurrent
 log writes, power loss or sustained stress. Rebuild normally before using
 the intermediate ISO in `bin/` for interactive work.
+
+### Dashboard acceptance in QEMU
+
+Pass the reporting ISO from a regression run and a new output directory
+to the dashboard test.
+
+```bash
+python3 tools/test_tui.py test-results/<series-id>/build/Novellium.iso test-results/tui
+```
+
+The test drives the guest via QMP with and without the Ext2 disk. It saves
+framebuffer captures and checks focus, refresh, completion of a background
+job, return to novsh and rejection of pipeline, background and redirected
+dashboard invocations. Use `--cycles 50 --focus-switches 100` to repeat
+opening, closing and switching panels in the same guest.

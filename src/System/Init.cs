@@ -10,6 +10,7 @@ using Novellium.Commands;
 using Novellium.IO;
 using Novellium.Process;
 using Novellium.Services;
+using Novellium.Tui;
 
 namespace Novellium.System;
 
@@ -19,7 +20,9 @@ public static class Init
     private const string MountPoint = "/";
     private const ulong TargetDiskBytes = 512UL * 1024UL * 1024UL; // 512 MiB
 
+    internal const string Version = "0.1.0";
     private static string? _rootMountError;
+    internal static string? RootMountError => _rootMountError;
 
     public static bool IsBoot { get; private set; }
 
@@ -110,9 +113,9 @@ public static class Init
         MakeDir("/usr", (VfsMode)493);
 
         MakeFile("/etc/hostname", "novellium\n");
-        MakeFile("/etc/os-release", "NAME=Novellium\nID=novellium\nVERSION=\"0.1.0\"\nPRETTY_NAME=\"Novellium\"\n");
+        MakeFile("/etc/os-release", $"NAME=Novellium\nID=novellium\nVERSION=\"{Version}\"\nPRETTY_NAME=\"Novellium\"\n");
         MakeFile("/etc/motd", "Welcome to Novellium!\n");
-        MakeFile("/etc/version", "0.1.0 (Cosmos 3.0.88 / Limine 8.0.2)\n");
+        MakeFile("/etc/version", $"{Version} (Cosmos 3.0.88 / Limine 8.0.2)\n");
 
         OutputInfo.Ok("Root filesystem structure initialized.");
     }
@@ -187,17 +190,15 @@ public static class Init
     public static void ShowMotd()
     {
         Output.Clear();
-        // The active text console uses CP437 glyph slots. Slot 0xC4 draws U+2500.
-        const char horizontalLine = '\u00C4';
-        Output.WriteLine($"{horizontalLine}{horizontalLine} Novellium", ConsoleColor.White);
-
+        Output.WriteLine($"Novellium {Version}", Theme.Foreground(UiRole.Heading));
+        Output.WriteLine(_rootMountError == null ? "Root disk   /   OK" : "Root disk   /   UNAVAILABLE");
         if (_rootMountError != null)
         {
-            Output.WriteLine($"Root / unavailable. {_rootMountError}", ConsoleColor.White);
-            Output.WriteLine("Type dmesg for boot details.", ConsoleColor.Gray);
+            Output.WriteLine(_rootMountError);
+            Output.WriteLine("Type dmesg for boot details.", Theme.Foreground(UiRole.Hint));
         }
 
-        Output.WriteLine("Type help to list commands.", ConsoleColor.Gray);
         Output.WriteLine();
+        Output.WriteLine("Type help to list commands.", Theme.Foreground(UiRole.Hint));
     }
 }

@@ -11,7 +11,8 @@ def verify(series):
     events = transcript(source)
     control = json.loads((source.parent / 'result.json').read_text())
     seed, rounds = control.get('seed'), control.get('rounds')
-    checks = json.loads((series / 'summary.json').read_text())['checks']
+    summary = json.loads((series / 'summary.json').read_text())
+    checks = summary['checks']
     if verdict(events, seed, rounds, checks) != 'PASS':
         raise SystemExit('Expected a complete passing run-001 as the control')
     dest = series / 'negative'
@@ -52,12 +53,13 @@ def verify(series):
                                 ('truncated_panic', tagged[:-1], False),
                                 ('ordinary_text', b'KERNEL PANIC\n', False)]:
         results[name] = (bool(panic_evidence(raw)), expected)
+    disk_image = summary.get('options', {}).get('disk_image')
     for name, timeout, options, expected in [
         ('no_disk', 30, dict(disk=False), 'BOOT_ERROR'),
         ('timeout', 0.001, {}, 'TIMEOUT'),
         ('crash', 30, dict(crash=True), 'QEMU_ERROR'),
     ]:
-        result = run(dest / name, iso, 60, timeout, seed=seed, rounds=rounds, **options)
+        result = run(dest / name, iso, 60, timeout, seed=seed, rounds=rounds, disk_image=disk_image, **options)
         results[name] = (result['status'], expected)
     save(dest / 'results.json', results)
     print(results)

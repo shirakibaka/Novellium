@@ -74,12 +74,19 @@ public static class JManager
         }
     }
 
-    public static int Update(int parentPid, bool separateFromPrompt = false)
+    internal readonly record struct Completion(int Id, int Pid, int Code)
+    {
+        internal string Message => $"[{Id}] {Pid} done ({Code})";
+    }
+
+    internal readonly record struct Snapshot(int Id, int Pid, PState State, string Name);
+
+    internal static List<Completion>? CollectFinished(int parentPid)
     {
         List<Job> snap;
         lock (Lock) snap = new(Jobs);
 
-        List<(int Id, int Pid, int Code)>? done = null;
+        List<Completion>? done = null;
         foreach (Job j in snap)
         {
             if (j.IsWaited) continue;
@@ -95,26 +102,35 @@ public static class JManager
             if (!PManager.Reap(parentPid, j.Pid, out int code, keepStatus: true)) continue;
 
             done ??= new();
-            done.Add((j.Id, j.Pid, code));
+            done.Add(new Completion(j.Id, j.Pid, code));
             Remove(j.Pid, out _);
         }
 
+        return done;
+    }
+
+    public static int Update(int parentPid, bool separateFromPrompt = false)
+    {
+        var done = CollectFinished(parentPid);
         if (done == null) return 0;
         if (separateFromPrompt) Output.WriteLine();
         foreach (var item in done)
-            Output.WriteLine($"[{item.Id}] {item.Pid} done ({item.Code})");
+            Output.WriteLine(item.Message);
         return done.Count;
     }
 
-    public static void List()
+    internal static List<Snapshot> GetSnapshot(int parentPid)
     {
         List<Job> snap;
         lock (Lock) snap = new(Jobs);
 
-        foreach (Job j in snap)
+        List<Snapshot> result = new();
+        foreach (Job job in snap)
         {
-            PInfo? p = PManager.Get(j.Pid);
-            if (p != null) Output.WriteLine($"[{j.Id}] {j.Pid} {p.State} {j.Name}");
+            PInfo? process = PManager.Get(job.Pid);
+            if (process != null && process.ParentPid == parentPid)
+                result.Add(new Snapshot(job.Id, job.Pid, process.State, job.Name));
         }
+        return result;
     }
 }

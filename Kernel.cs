@@ -60,7 +60,7 @@ public class Kernel : Sys.Kernel
         try
         {
             TestReport.Emit($"panic {phase} {error.Message}");
-            Output.WriteDirectLine($"KERNEL PANIC [{phase}] {error.Message}", ConsoleColor.Red);
+            Output.WritePanic($"KERNEL PANIC [{phase}] {error.Message}");
         }
         catch
         {

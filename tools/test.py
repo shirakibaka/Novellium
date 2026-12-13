@@ -222,7 +222,7 @@ def drive(vm, control, log, result, boot_timeout, test_timeout, started):
                         keys = [dict(type='qcode', data=k) for k in codes]
 
 
-def run(directory, iso, boot_timeout, test_timeout, disk=True, crash=False, seed=None, rounds=None):
+def run(directory, iso, boot_timeout, test_timeout, disk=True, crash=False, seed=None, rounds=None, disk_image=None):
     directory.mkdir()
     result = dict(events=[], status='QEMU_ERROR', input='test')
     if seed:
@@ -241,7 +241,7 @@ def run(directory, iso, boot_timeout, test_timeout, disk=True, crash=False, seed
             if disk:
                 overlay = Path(tmp) / 'disk.qcow2'
                 sp.run(['qemu-img', 'create', '-q', '-f', 'qcow2', '-F', 'raw',
-                        '-b', str(ROOT / 'disk'), overlay], check=True, stderr=err)
+                        '-b', str(disk_image or ROOT / 'disk'), overlay], check=True, stderr=err)
                 cmd += ['-device', 'ahci,id=ahci', '-drive',
                         f'id=disk,file={overlay},format=qcow2,if=none',
                         '-device', 'ide-hd,drive=disk,bus=ahci.0']
@@ -293,6 +293,7 @@ def main():
     parser.add_argument('--mode', choices=['regression', 'shuffle', 'stress'], default='regression')
     parser.add_argument('--rounds', type=int, help='stress rounds per boot (1..100, default 10)')
     parser.add_argument('--seed', type=int, help='first shuffle seed (1..2147483647)')
+    parser.add_argument('--disk-image', help='raw Ext2 backing image (default: repository disk)')
     parser.add_argument('--runs', type=int, default=1)
     parser.add_argument('--boot-timeout', type=float, default=60)
     parser.add_argument('--test-timeout', type=float, default=300)
@@ -313,6 +314,11 @@ def main():
         args.seed = args.seed or secrets.randbelow(2147483647) + 1
         expected_suite(args.seed)
         print(f'Shuffle seed {args.seed}', flush=True)
+    disk = Path(args.disk_image).resolve() if args.disk_image else ROOT / 'disk'
+    if args.disk_image:
+        args.disk_image = str(disk)
+    if not disk.is_file():
+        parser.error(f'raw Ext2 image not found: {disk}')
     os.chdir(ROOT)
     out = ROOT / 'test-results' / str(time.time_ns())
     out.mkdir(parents=True)
@@ -333,7 +339,6 @@ def main():
     summary['build_s'] = CLOCK() - started
     iso = out / 'build/Novellium.iso'
     summary['iso_sha256'] = digest(iso)
-    disk = ROOT / 'disk'
     summary['before'] = digest(disk)
     runs = summary['runs']
     started = CLOCK()
@@ -342,7 +347,7 @@ def main():
         for i in range(1, args.runs + 1):
             seed = (args.seed + i - 2) % 2147483647 + 1 if args.seed else None
             result = run(out / f'run-{i:03}', iso, args.boot_timeout, args.test_timeout,
-                         seed=seed, rounds=args.rounds)
+                         seed=seed, rounds=args.rounds, disk_image=disk)
             runs.append({k: v for k, v in result.items() if k not in ('events', 'command')})
             save(out / 'summary.json', summary)
     finally:

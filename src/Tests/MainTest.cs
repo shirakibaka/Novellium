@@ -312,7 +312,11 @@ public static partial class MainTest
         int waiting = PManager.Start("wait-timeout", [], WaitForKill, 1, isWaited: true);
         Check(!PManager.Wait(2, waiting, out _, timeoutMs: 0) && PManager.Get(waiting)?.IsWaited == true,
             "Wrong parent cannot change wait ownership");
-        Check(!PManager.Wait(1, waiting, out _, timeoutMs: 0) && PManager.Kill(waiting)
+        Check(!PManager.Wait(1, waiting, out _, timeoutMs: 0)
+            && PManager.Get(waiting) is { IsWaited: true, WaitActive: false }
+            && !PManager.Wait(1, waiting, out _, timeoutMs: 40)
+            && PManager.Get(waiting) is { WaitActive: false }
+            && PManager.Kill(waiting)
             && PManager.Wait(1, waiting, out int result, timeoutMs: 4000) && result == 137,
             "Timeout releases waiter for subsequent collection");
 

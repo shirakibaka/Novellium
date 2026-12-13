@@ -43,152 +43,148 @@ public static class Output
         get { lock (Lock) return IsCapturing; }
     }
 
-    public static void WriteDirect(string text, ConsoleColor? color = null)
+    private static int fullscreenOwner;
+    private static readonly char[] Deferred = new char[4096];
+    private static int deferredStart, deferredCount;
+    private static bool deferredOverflow;
+
+    internal static bool TryBeginFullscreen(int pid)
     {
         lock (Lock)
         {
-            if (color.HasValue)
+            if (fullscreenOwner != 0 || IsCapturing || pid <= 0) return false;
+            fullscreenOwner = pid;
+            return true;
+        }
+    }
+
+    internal static void EndFullscreen(int pid)
+    {
+        lock (Lock)
+        {
+            if (fullscreenOwner != pid) return;
+            fullscreenOwner = 0;
+            try
             {
-                ConsoleColor prev = Console.ForegroundColor;
+                if (deferredOverflow)
+                    Console.WriteLine("[WARN] Some background output was omitted.");
+                if (deferredCount == 0) return;
+                int first = Math.Min(deferredCount, Deferred.Length - deferredStart);
+                Console.Write(new string(Deferred, deferredStart, first));
+                if (first < deferredCount)
+                    Console.Write(new string(Deferred, 0, deferredCount - first));
+                if (Deferred[(deferredStart + deferredCount - 1) % Deferred.Length] != '\n')
+                    Console.WriteLine();
+            }
+            finally
+            {
+                deferredStart = deferredCount = 0;
+                deferredOverflow = false;
+            }
+        }
+    }
+
+    private static void Defer(char value)
+    {
+        if (deferredCount == Deferred.Length)
+        {
+            deferredStart = (deferredStart + 1) % Deferred.Length;
+            deferredCount--;
+            deferredOverflow = true;
+        }
+        Deferred[(deferredStart + deferredCount++) % Deferred.Length] = value;
+    }
+
+    internal static void WritePanic(string text)
+    {
+        lock (Lock)
+        {
+            Console.ForegroundColor = ConsoleColor.Red;
+            Console.WriteLine(text);
+        }
+    }
+
+    internal static bool HasPlainOutput => TextPipe.Output != null ||
+        PManager.Get(PManager.CurrentPid)?.StdoutBuffer != null || IsCaptureActive;
+
+    public static void WriteDirect(string text, ConsoleColor? color = null) =>
+        WriteConsole(text, false, color, direct: true);
+
+    public static void WriteDirectLine(string text = "", ConsoleColor? color = null) =>
+        WriteConsole(text, true, color, direct: true);
+
+    public static void Write(string text) => WriteRouted(text, false);
+    public static void WriteLine(string text) => WriteRouted(text, true);
+    public static void WriteLine() => WriteRouted("", true);
+    public static void Write(string text, ConsoleColor color) => WriteRouted(text, false, color);
+    public static void WriteLine(string text, ConsoleColor color) => WriteRouted(text, true, color);
+
+    private static void WriteRouted(string text, bool line, ConsoleColor? color = null)
+    {
+        if (TextPipe.Output is { } pipe)
+        {
+            if (text.Length != 0) pipe.Write(text);
+            if (line) pipe.Write("\n");
+            return;
+        }
+        if (PManager.Get(PManager.CurrentPid)?.StdoutBuffer is { } buffer)
+        {
+            lock (buffer)
+            {
+                buffer.Append(text);
+                if (line) buffer.AppendLine();
+            }
+            return;
+        }
+        WriteConsole(text, line, color, direct: false);
+    }
+
+    private static void WriteConsole(string text, bool line, ConsoleColor? color, bool direct)
+    {
+        lock (Lock)
+        {
+            if (!direct && IsCapturing)
+            {
+                CapturedBuffer.Append(text);
+                if (line) CapturedBuffer.AppendLine();
+                return;
+            }
+            if (fullscreenOwner != 0)
+            {
+                foreach (char value in text) Defer(value);
+                if (line) Defer('\n');
+                return;
+            }
+            if (!color.HasValue)
+            {
+                if (line) Console.WriteLine(text);
+                else Console.Write(text);
+                return;
+            }
+            ConsoleColor previous = Console.ForegroundColor;
+            try
+            {
                 Console.ForegroundColor = color.Value;
-                Console.Write(text);
-                Console.ForegroundColor = prev;
+                if (line) Console.WriteLine(text);
+                else Console.Write(text);
             }
-            else
-            {
-                Console.Write(text);
-            }
-        }
-    }
-
-    public static void WriteDirectLine(string text = "", ConsoleColor? color = null)
-    {
-        lock (Lock)
-        {
-            if (color.HasValue)
-            {
-                ConsoleColor prev = Console.ForegroundColor;
-                Console.ForegroundColor = color.Value;
-                Console.WriteLine(text);
-                Console.ForegroundColor = prev;
-            }
-            else
-            {
-                Console.WriteLine(text);
-            }
-        }
-    }
-
-    public static void Write(string text)
-    {
-        if (TextPipe.Output is { } pipe) { pipe.Write(text); return; }
-        PInfo? proc = PManager.Get(PManager.CurrentPid);
-        if (proc?.StdoutBuffer != null)
-        {
-            lock (proc.StdoutBuffer) proc.StdoutBuffer.Append(text);
-            return;
-        }
-
-        lock (Lock)
-        {
-            if (IsCapturing) CapturedBuffer.Append(text);
-            else Console.Write(text);
-        }
-    }
-
-    public static void WriteLine(string text)
-    {
-        if (TextPipe.Output is { } pipe) { pipe.Write(text); pipe.Write("\n"); return; }
-        PInfo? proc = PManager.Get(PManager.CurrentPid);
-        if (proc?.StdoutBuffer != null)
-        {
-            lock (proc.StdoutBuffer) proc.StdoutBuffer.AppendLine(text);
-            return;
-        }
-
-        lock (Lock)
-        {
-            if (IsCapturing) CapturedBuffer.AppendLine(text);
-            else Console.WriteLine(text);
-        }
-    }
-
-    public static void WriteLine()
-    {
-        if (TextPipe.Output is { } pipe) { pipe.Write("\n"); return; }
-        PInfo? proc = PManager.Get(PManager.CurrentPid);
-        if (proc?.StdoutBuffer != null)
-        {
-            lock (proc.StdoutBuffer) proc.StdoutBuffer.AppendLine();
-            return;
-        }
-
-        lock (Lock)
-        {
-            if (IsCapturing) CapturedBuffer.AppendLine();
-            else Console.WriteLine();
-        }
-    }
-
-    public static void Write(string text, ConsoleColor color)
-    {
-        if (TextPipe.Output is { } pipe) { pipe.Write(text); return; }
-        PInfo? proc = PManager.Get(PManager.CurrentPid);
-        if (proc?.StdoutBuffer != null)
-        {
-            lock (proc.StdoutBuffer) proc.StdoutBuffer.Append(text);
-            return;
-        }
-
-        lock (Lock)
-        {
-            if (IsCapturing) CapturedBuffer.Append(text);
-            else
-            {
-                ConsoleColor prev = Console.ForegroundColor;
-                Console.ForegroundColor = color;
-                Console.Write(text);
-                Console.ForegroundColor = prev;
-            }
-        }
-    }
-
-    public static void WriteLine(string text, ConsoleColor color)
-    {
-        if (TextPipe.Output is { } pipe) { pipe.Write(text); pipe.Write("\n"); return; }
-        PInfo? proc = PManager.Get(PManager.CurrentPid);
-        if (proc?.StdoutBuffer != null)
-        {
-            lock (proc.StdoutBuffer) proc.StdoutBuffer.AppendLine(text);
-            return;
-        }
-
-        lock (Lock)
-        {
-            if (IsCapturing) CapturedBuffer.AppendLine(text);
-            else
-            {
-                ConsoleColor prev = Console.ForegroundColor;
-                Console.ForegroundColor = color;
-                Console.WriteLine(text);
-                Console.ForegroundColor = prev;
-            }
+            finally { Console.ForegroundColor = previous; }
         }
     }
 
     public static void ResetColor()
     {
-        lock (Lock) Console.ResetColor();
+        lock (Lock) { if (fullscreenOwner == 0) Console.ResetColor(); }
     }
 
     public static void Clear()
     {
         PInfo? proc = PManager.Get(PManager.CurrentPid);
-        if (proc?.StdoutBuffer != null) return;
+        if (TextPipe.Output != null || proc?.StdoutBuffer != null) return;
 
         lock (Lock)
         {
-            if (!IsCapturing) Console.Clear();
+            if (!IsCapturing && fullscreenOwner == 0) Console.Clear();
         }
     }
 
@@ -206,6 +202,13 @@ public static class Output
             if (IsCapturing)
             {
                 CapturedBuffer.AppendLine($"[{tag}] {text}");
+                return;
+            }
+
+            if (fullscreenOwner != 0)
+            {
+                foreach (char value in $"[{tag}] {text}") Defer(value);
+                Defer('\n');
                 return;
             }
 

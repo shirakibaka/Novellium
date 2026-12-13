@@ -10,7 +10,7 @@ namespace Novellium.Commands;
 
 public static class Ls
 {
-    private struct Entry
+    internal struct Entry
     {
         public string Name;
         public VfsStat Stat;
@@ -90,6 +90,40 @@ public static class Ls
             return true;
         }
 
+        var list = ReadDirectory(path, targetStat, showAll, out string? error);
+        if (list == null)
+        {
+            Output.WriteLine($"ls: {error} '{orig}'", ConsoleColor.Red);
+            return false;
+        }
+
+        if (longFmt)
+        {
+            foreach (var item in list) Print(item.Name, item.Stat, true);
+        }
+        else if (onePerLine)
+        {
+            foreach (var item in list)
+            {
+                PrintName(item.Name, item.Stat);
+                Output.WriteLine();
+            }
+        }
+        else
+        {
+            for (int i = 0; i < list.Count; i++)
+            {
+                PrintName(list[i].Name, list[i].Stat);
+                if (i < list.Count - 1) Output.Write("  ");
+            }
+            if (list.Count > 0) Output.WriteLine();
+        }
+        return true;
+    }
+
+    internal static List<Entry>? ReadDirectory(string path, VfsStat targetStat, bool showAll, out string? error)
+    {
+        error = null;
         IReadOnlyList<IVfsInode>? entries = null;
         if (VfsManager.TryOpenDirectory(path, out var dir) && dir != null)
         {
@@ -100,14 +134,14 @@ public static class Ls
         }
         else
         {
-            Output.WriteLine($"ls: cannot open directory '{orig}'", ConsoleColor.Red);
-            return false;
+            error = "cannot open directory";
+            return null;
         }
 
         if (entries == null)
         {
-            Output.WriteLine($"ls: failed to read directory '{orig}'", ConsoleColor.Red);
-            return false;
+            error = "failed to read directory";
+            return null;
         }
 
         List<Entry> list = new();
@@ -148,28 +182,7 @@ public static class Ls
             }
         }
 
-        if (longFmt)
-        {
-            foreach (var item in list) Print(item.Name, item.Stat, true);
-        }
-        else if (onePerLine)
-        {
-            foreach (var item in list)
-            {
-                PrintName(item.Name, item.Stat);
-                Output.WriteLine();
-            }
-        }
-        else
-        {
-            for (int i = 0; i < list.Count; i++)
-            {
-                PrintName(list[i].Name, list[i].Stat);
-                if (i < list.Count - 1) Output.Write("  ");
-            }
-            if (list.Count > 0) Output.WriteLine();
-        }
-        return true;
+        return list;
     }
 
     private static string FileName(string path)

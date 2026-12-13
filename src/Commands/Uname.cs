@@ -1,5 +1,6 @@
 // Uname.cs — uname command: print system and kernel information
 using System;
+using Novellium.System;
 using System.Collections.Generic;
 using Novellium.IO;
 using Novellium.Process;
@@ -41,7 +42,7 @@ public static class Uname
         if (all || (!sys && !node && !rel && !ver && !mach))
         {
             Output.WriteLine(all
-                ? "Novellium novellium 0.1.0 #1 SMP Cosmos x86_64 Limine/Gen3 GNU/Novellium"
+                ? $"Novellium novellium {Init.Version} #1 SMP Cosmos x86_64 Limine/Gen3 GNU/Novellium"
                 : "Novellium");
             return;
         }
@@ -49,7 +50,7 @@ public static class Uname
         var parts = new List<string>(5);
         if (sys) parts.Add("Novellium");
         if (node) parts.Add("novellium");
-        if (rel) parts.Add("0.1.0");
+        if (rel) parts.Add(Init.Version);
         if (ver) parts.Add("#1 SMP Cosmos Limine/Gen3");
         if (mach) parts.Add("x86_64");
 

@@ -72,7 +72,7 @@ public static class CManager
 
     public static string[] SplitArgs(string input) => ShellParser.Words(input);
 
-    public static int Execute(string input, int parentPid)
+    public static int Execute(string input, int parentPid, bool interactive = false)
     {
         string? error = ShellParser.Parse(input, out var commands);
         if (error != null)
@@ -85,11 +85,30 @@ public static class CManager
         foreach (var command in commands)
         {
             if (!conditional || status == 0)
-                status = command.Operator == "&" ? StartBackgroundJob(command, parentPid)
-                    : ExecutePipeline(command, parentPid);
+                status = CheckTerminal(command, interactive)
+                    ? command.Operator == "&" ? StartBackgroundJob(command, parentPid)
+                        : ExecutePipeline(command, parentPid, interactive)
+                    : ExitStatus.Usage;
             conditional = command.Operator == "&&";
         }
         return status;
+    }
+
+    private static bool CheckTerminal(Pipeline pipeline, bool interactive)
+    {
+        foreach (var stage in pipeline.Stages)
+        {
+            var entry = CmdRegistry.Get(stage.Args[0]);
+            if (entry == null || !entry.RequiresInteractiveTerminal || IsHelpRequest(entry, stage.Args)) continue;
+            if (interactive && pipeline.Operator != "&" && pipeline.Stages.Count == 1 &&
+                stage.Input == null && stage.Output == null && !Output.HasPlainOutput)
+                continue;
+
+            Output.WriteLine($"{entry.Name}: an interactive foreground terminal is required.");
+            TestReport.Emit($"terminal required {entry.Name}");
+            return false;
+        }
+        return true;
     }
 
     private static int StartBackgroundJob(Pipeline pipeline, int parentPid)
@@ -122,7 +141,7 @@ public static class CManager
         return ExitStatus.Success;
     }
 
-    private static int ExecutePipeline(Pipeline pipeline, int parentPid)
+    private static int ExecutePipeline(Pipeline pipeline, int parentPid, bool interactive = false)
     {
         var stages = pipeline.Stages;
         if (stages.Count > 1 && CanStream(stages))
@@ -133,12 +152,12 @@ public static class CManager
         for (int i = 0; i < stages.Count; i++)
         {
             if (PManager.IsKillReq(parentPid)) return ExitStatus.Killed;
-            status = ExecuteStage(stages[i], parentPid, stdin, i < stages.Count - 1, out stdin);
+            status = ExecuteStage(stages[i], parentPid, stdin, i < stages.Count - 1, out stdin, interactive && stages.Count == 1);
         }
         return status;
     }
 
-    private static int ExecuteStage(Stage stage, int parentPid, string? stdin, bool pipeOutput, out string? nextInput)
+    private static int ExecuteStage(Stage stage, int parentPid, string? stdin, bool pipeOutput, out string? nextInput, bool interactive)
     {
         nextInput = "";
         string? inFile = stage.Input, outFile = stage.Output;
@@ -160,7 +179,9 @@ public static class CManager
         CmdEntry? entry = CmdRegistry.Get(args[0]);
         if (entry == null)
         {
-            Output.WriteLine($"Unknown command: {args[0]}. Type help to list commands.", ConsoleColor.White);
+            Output.WriteLine($"Unknown command: {args[0]}");
+            if (interactive && inFile == null && outFile == null && !Output.HasPlainOutput)
+                Output.WriteLine("Type help to list commands.", ConsoleColor.Gray);
             return ExitStatus.CommandNotFound;
         }
 

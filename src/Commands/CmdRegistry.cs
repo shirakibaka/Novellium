@@ -12,8 +12,9 @@ public class CmdEntry
     public Action<int, string[]> Handler { get; }
     public Action HelpHandler { get; }
     public bool IsBuiltin { get; }
+    internal bool RequiresInteractiveTerminal { get; }
 
-    public CmdEntry(string name, string synopsis, string summary, Action<int, string[]> handler, Action helpHandler, bool isBuiltin = false)
+    public CmdEntry(string name, string synopsis, string summary, Action<int, string[]> handler, Action helpHandler, bool isBuiltin = false, bool requiresInteractiveTerminal = false)
     {
         Name = name;
         Synopsis = synopsis;
@@ -21,6 +22,7 @@ public class CmdEntry
         Handler = handler;
         HelpHandler = helpHandler;
         IsBuiltin = isBuiltin;
+        RequiresInteractiveTerminal = requiresInteractiveTerminal;
     }
 }
 
@@ -32,6 +34,8 @@ public static class CmdRegistry
     static CmdRegistry()
     {
         Register(new CmdEntry("help", "help [command]", "list registered commands or show help for one command", Help.Run, Help.Show, isBuiltin: true));
+        Register(new CmdEntry("dashboard", "dashboard", "open the system dashboard", Dashboard.Run, Dashboard.Help,
+            isBuiltin: true, requiresInteractiveTerminal: true));
         Register(new CmdEntry("ls", "ls [-al1] [path]...", "list directory contents", Ls.Run, Ls.Help));
         Register(new CmdEntry("cat", "cat [-n] [file]...", "concatenate and display files", Cat.Run, Cat.Help));
         Register(new CmdEntry("cd", "cd [directory]", "change the current working directory", Cd.Run, Cd.Help, isBuiltin: true));

@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using System.Threading;
+using Cosmos.Kernel.Core.Scheduler;
 using Novellium.Commands;
 using Novellium.IO;
 
@@ -19,18 +20,32 @@ public static class PManager
     private static int tableBusy;
     private static volatile bool reapPending;
 
-    // Cosmos can leave a contended managed Monitor waiter blocked. Keep table
-    // sections short and retry after yielding instead of blocking in Monitor.
-    private readonly struct TableGuard : IDisposable
+    // Keep the short table update non-preemptible on Cosmos. Release the
+    // interrupt mask before sleeping on contention from another CPU.
+    private readonly ref struct TableGuard
     {
-        public void Dispose() => Volatile.Write(ref tableBusy, 0);
+        private readonly InterruptMaskScope interruptMask;
+
+        internal TableGuard(InterruptMaskScope interruptMask) => this.interruptMask = interruptMask;
+
+        public void Dispose()
+        {
+            Volatile.Write(ref tableBusy, 0);
+            interruptMask.Dispose();
+        }
     }
 
     private static TableGuard LockTable()
     {
-        while (Interlocked.CompareExchange(ref tableBusy, 1, 0) != 0)
+        while (true)
+        {
+            var interruptMask = SchedulerManager.MaskInterrupts();
+            if (Interlocked.CompareExchange(ref tableBusy, 1, 0) == 0)
+                return new TableGuard(interruptMask);
+
+            interruptMask.Dispose();
             Thread.Sleep(1);
-        return new TableGuard();
+        }
     }
 
     public static int Count
@@ -92,24 +107,22 @@ public static class PManager
 
     public static bool Initialize()
     {
+        PInfo kernel = new()
+        {
+            Pid = KernelPid,
+            ParentPid = 0,
+            Name = "kernel",
+            State = PState.Running,
+            ExitCode = ExitStatus.Success,
+            CurrentDirectory = "/"
+        };
         using (LockTable())
         {
             Array.Clear(Procs, 0, Procs.Length);
             Array.Clear(ReapedExitCodes);
             reapPending = false;
             NextPid = KernelPid + 1;
-            Procs[KernelPid] = new PInfo
-            {
-                Pid = KernelPid,
-                ParentPid = 0,
-                Name = "kernel",
-                State = PState.Running,
-                ExitCode = ExitStatus.Success,
-                KillReq = false,
-                IsWaited = false,
-                Thread = null,
-                CurrentDirectory = "/"
-            };
+            Procs[KernelPid] = kernel;
         }
         return true;
     }
@@ -208,21 +221,22 @@ public static class PManager
         }
     }
 
-    public static void List()
+    internal readonly record struct Snapshot(int Pid, int ParentPid, int? ThreadId,
+        PState State, int ExitCode, string Name);
+
+    internal static List<Snapshot> GetSnapshot()
     {
-        List<PInfo> snap = new(MaxProcesses);
+        List<Snapshot> snapshot = new(MaxProcesses);
         using (LockTable())
         {
             for (int i = 0; i < MaxProcesses; i++)
-                if (Procs[i] != null) snap.Add(Procs[i]!);
+            {
+                if (Procs[i] is not { } process) continue;
+                snapshot.Add(new Snapshot(process.Pid, process.ParentPid,
+                    process.Thread?.ManagedThreadId, process.State, process.ExitCode, process.Name));
+            }
         }
-
-        Output.WriteLine($"{"PID",-6}{"PPID",-6}{"THREAD",-8}{"STATE",-12}{"EXIT",-7}NAME");
-        foreach (PInfo p in snap)
-        {
-            string th = p.Thread != null ? $"TID:{p.Thread.ManagedThreadId}" : "-";
-            Output.WriteLine($"{p.Pid,-6}{p.ParentPid,-6}{th,-8}{p.State,-12}{p.ExitCode,-7}{p.Name}");
-        }
+        return snapshot;
     }
 
     public static bool Exit(int pid, int exitCode)
@@ -393,6 +407,21 @@ public static class PManager
             }
             if (process.ParentPid != parentPid || process.WaitActive) return false;
             caller = checkPid > 0 && checkPid < MaxProcesses ? Procs[checkPid] : null;
+            if (timeoutMs == 0)
+            {
+                // A poll checks and collects atomically. It never claims
+                // the waiter slot of a process that is still running.
+                if (caller?.KillReq == true)
+                {
+                    if (!forwardKill) return false;
+                    process.KillReq = true;
+                }
+                if (process.State != PState.Zombie) return false;
+                output = process.OutputBuffer;
+                exitCode = process.ExitCode;
+                Procs[pid] = null;
+                return true;
+            }
             process.WaitActive = true;
             process.IsWaited = true;
         }
