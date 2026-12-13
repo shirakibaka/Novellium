@@ -160,7 +160,7 @@ public static class CManager
         CmdEntry? entry = CmdRegistry.Get(args[0]);
         if (entry == null)
         {
-            Output.WriteLine($"Unknown command: {args[0]}", ConsoleColor.Red);
+            Output.WriteLine($"Unknown command: {args[0]}. Type help to list commands.", ConsoleColor.White);
             return 127;
         }
 

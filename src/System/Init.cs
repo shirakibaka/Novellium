@@ -19,6 +19,8 @@ public static class Init
     private const string MountPoint = "/";
     private const ulong TargetDiskBytes = 512UL * 1024UL * 1024UL; // 512 MiB
 
+    private static string? _rootMountError;
+
     public static bool IsBoot { get; private set; }
 
     public static void Start()
@@ -34,7 +36,7 @@ public static class Init
         JManager.Init();
 
         OutputInfo.Info("Initializing filesystem...");
-        InitFs();
+        _rootMountError = InitFs();
 
         OutputInfo.Info("Initializing services...");
         OutputInfo.Info("Starting syslog daemon...");
@@ -46,7 +48,7 @@ public static class Init
         OutputInfo.Ok("System initialization complete.");
     }
 
-    private static void InitFs()
+    private static string? InitFs()
     {
         OutputInfo.Info($"Block devices: {StorageManager.Devices.Count}");
         OutputInfo.Info($"Partitions: {StorageManager.Partitions.Count}");
@@ -55,22 +57,25 @@ public static class Init
         IBlockDevice? disk = FindDisk();
         if (disk == null)
         {
-            OutputInfo.Warning("512 MiB storage device was not found.");
-            return;
+            const string message = "No 512 MiB storage device detected.";
+            OutputInfo.Warning(message);
+            return message;
         }
 
         Ext2FilesystemType ext2 = new(disk);
         if (!VfsManager.RegisterFilesystem(FsDriver, ext2))
         {
-            OutputInfo.Error("Failed to register ext2 filesystem driver.");
-            return;
+            const string message = "Failed to register the Ext2 driver.";
+            OutputInfo.Error(message);
+            return message;
         }
         OutputInfo.Ok("ext2 filesystem driver registered.");
 
         if (!VfsManager.TryMount(FsDriver, "", MountFlags.None, MountPoint, out var mounted))
         {
-            OutputInfo.Error($"Failed to mount ext2 at {MountPoint}");
-            return;
+            const string message = "Failed to mount Ext2 at /.";
+            OutputInfo.Error(message);
+            return message;
         }
         OutputInfo.Ok($"ext2 mounted at {mounted.MountPoint}");
 
@@ -78,6 +83,7 @@ public static class Init
             OutputInfo.Warning("Mounted ext2, but filesystem statistics are unavailable.");
 
         InitFsTree();
+        return null;
     }
 
     private static void InitFsTree()
@@ -179,15 +185,17 @@ public static class Init
     public static void ShowMotd()
     {
         Output.Clear();
-        PrintFile("/etc/motd", ConsoleColor.Yellow);
-        PrintFile("/etc/version", ConsoleColor.Gray);
-        Output.WriteLine();
-    }
+        // The active text console uses CP437 glyph slots. Slot 0xC4 draws U+2500.
+        const char horizontalLine = '\u00C4';
+        Output.WriteLine($"{horizontalLine}{horizontalLine} Novellium", ConsoleColor.White);
 
-    public static void PrintFile(string path, ConsoleColor color)
-    {
-        string text = CManager.ReadFileText(path).TrimEnd('\r', '\n');
-        if (!string.IsNullOrEmpty(text))
-            Output.WriteLine(text, color);
+        if (_rootMountError != null)
+        {
+            Output.WriteLine($"Root / unavailable. {_rootMountError}", ConsoleColor.White);
+            Output.WriteLine("Type dmesg for boot details.", ConsoleColor.Gray);
+        }
+
+        Output.WriteLine("Type help to list commands.", ConsoleColor.Gray);
+        Output.WriteLine();
     }
 }

@@ -74,7 +74,7 @@ public static class JManager
         }
     }
 
-    public static int Update(int parentPid)
+    public static int Update(int parentPid, bool separateFromPrompt = false)
     {
         List<Job> snap;
         lock (Lock) snap = new(Jobs);
@@ -100,6 +100,7 @@ public static class JManager
         }
 
         if (done == null) return 0;
+        if (separateFromPrompt) Output.WriteLine();
         foreach (var item in done)
             Output.WriteLine($"[{item.Id}] {item.Pid} done ({item.Code})");
         return done.Count;

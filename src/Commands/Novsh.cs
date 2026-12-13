@@ -25,9 +25,7 @@ public static class Novsh
     {
         JManager.Update(pid);
 
-        Output.Write("novellium:", ConsoleColor.Cyan);
-        Output.Write(CManager.CurrentDirectory, ConsoleColor.White);
-        Output.Write("$ ", ConsoleColor.Gray);
+        WritePrompt();
 
         StringBuilder sb = new();
         while (!PManager.IsKillReq(pid))
@@ -59,14 +57,19 @@ public static class Novsh
             }
             else
             {
-                if (JManager.Update(pid) > 0)
+                if (JManager.Update(pid, separateFromPrompt: true) > 0)
                 {
-                    Output.Write("\nnovellium$ ", ConsoleColor.Gray);
+                    WritePrompt();
                     if (sb.Length > 0) Output.Write(sb.ToString());
                 }
                 Thread.Sleep(20);
             }
         }
         return null;
+    }
+
+    private static void WritePrompt()
+    {
+        Output.Write($"novellium:{CManager.CurrentDirectory}$ ", ConsoleColor.White);
     }
 }
