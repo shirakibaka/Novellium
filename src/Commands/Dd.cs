@@ -79,12 +79,19 @@ public static class Dd
                 {
                     int totalBytesToRead = (count > 0) ? Math.Min((int)st.Size, blockSize * maxBlocks) : (int)st.Size;
                     totalInputBuffer = new byte[totalBytesToRead];
-                    inHandle.Read(totalInputBuffer);
+                    int offset = 0;
+                    while (offset < totalBytesToRead)
+                    {
+                        long read = inHandle.Read(totalInputBuffer.AsSpan(offset));
+                        if (read <= 0)
+                        {
+                            Output.WriteLine($"dd: read failed: {inFile}", ConsoleColor.Red);
+                            PManager.Exit(pid, 1);
+                            return;
+                        }
+                        offset += (int)read;
+                    }
                 }
-
-                // Cache the file for subsequent reads
-                ulong key = VfsCacheEngine.ComputeKey(inPath, 0);
-                VfsCacheEngine.Engine.Put(key, totalInputBuffer);
             }
         }
         else
@@ -98,40 +105,20 @@ public static class Dd
         if (count > 0 && recordsIn > count) recordsIn = count;
         int bytesToWrite = Math.Min(totalInputBuffer.Length, recordsIn * blockSize);
 
-        byte[] outputBuffer = new byte[bytesToWrite];
-        Array.Copy(totalInputBuffer, 0, outputBuffer, 0, bytesToWrite);
-
         // Output Processing
         if (!string.IsNullOrEmpty(outFile))
         {
             string outPath = CManager.ResolvePath(outFile);
-            if (VfsManager.TryStat(outPath, out _)) VfsManager.TryUnlink(outPath);
-            if (!VfsManager.TryCreateFile(outPath, (VfsMode)420))
+            if (!VfsIO.Replace(outPath, h => bytesToWrite == 0 || h.Write(totalInputBuffer.AsSpan(0, bytesToWrite)) == bytesToWrite))
             {
-                Output.WriteLine($"dd: failed to open '{outFile}': Cannot create file", ConsoleColor.Red);
+                Output.WriteLine($"dd: cannot write '{outFile}'", ConsoleColor.Red);
                 PManager.Exit(pid, 1);
                 return;
             }
-
-            if (!VfsManager.TryOpenFile(outPath, out var outHandle) || outHandle == null)
-            {
-                Output.WriteLine($"dd: failed to open '{outFile}' for writing", ConsoleColor.Red);
-                PManager.Exit(pid, 1);
-                return;
-            }
-
-            using (outHandle)
-            {
-                outHandle.Write(outputBuffer);
-                outHandle.TryFlush();
-            }
-
-            // Invalidate cache for modified output file
-            VfsCacheEngine.Invalidate(outPath);
         }
         else
         {
-            Output.Write(global::System.Text.Encoding.UTF8.GetString(outputBuffer));
+            Output.Write(global::System.Text.Encoding.UTF8.GetString(totalInputBuffer, 0, bytesToWrite));
             Output.WriteLine();
         }
 

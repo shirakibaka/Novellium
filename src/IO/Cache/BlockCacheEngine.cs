@@ -15,6 +15,8 @@ public class BlockCacheEngine
 
     private readonly object Lock = new();
     private readonly Slot[] Slots;
+    private readonly Stack<int> freeSlots = new();
+    private int nextSlot;
     private readonly byte[][] BufferPool;
     private readonly Dictionary<ulong, int> IndexMap;
 
@@ -97,6 +99,7 @@ public class BlockCacheEngine
                 if (BufferPool[existingIdx] == null) BufferPool[existingIdx] = new byte[BlockSize];
                 int copyLen = Math.Min(data.Length, BlockSize);
                 Array.Copy(data, 0, BufferPool[existingIdx], 0, copyLen);
+                if (data.Length < BlockSize) BufferPool[existingIdx].AsSpan(data.Length).Clear();
                 Slots[existingIdx].Dirty = isDirty;
                 ActivePolicy.OnAccess(existingIdx);
                 return;
@@ -105,7 +108,7 @@ public class BlockCacheEngine
             int slotIdx;
             if (Count < Capacity)
             {
-                slotIdx = Count;
+                slotIdx = freeSlots.Count > 0 ? freeSlots.Pop() : nextSlot++;
                 Count++;
             }
             else
@@ -122,6 +125,7 @@ public class BlockCacheEngine
             if (BufferPool[slotIdx] == null) BufferPool[slotIdx] = new byte[BlockSize];
             int len = Math.Min(data.Length, BlockSize);
             Array.Copy(data, 0, BufferPool[slotIdx], 0, len);
+            if (data.Length < BlockSize) BufferPool[slotIdx].AsSpan(data.Length).Clear();
             Slots[slotIdx].Key = key;
             Slots[slotIdx].Valid = true;
             Slots[slotIdx].Dirty = isDirty;
@@ -138,6 +142,8 @@ public class BlockCacheEngine
             if (IndexMap.TryGetValue(key, out int idx))
             {
                 Slots[idx].Valid = false;
+                freeSlots.Push(idx);
+                Count--;
                 Slots[idx].Dirty = false;
                 IndexMap.Remove(key);
                 ActivePolicy.OnEvict(idx);
@@ -157,6 +163,8 @@ public class BlockCacheEngine
                 Slots[i] = default;
             }
             Count = 0;
+            nextSlot = 0;
+            freeSlots.Clear();
             ActivePolicy.Reset();
         }
     }

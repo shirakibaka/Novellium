@@ -45,41 +45,21 @@ public static class Fallocate
 
         string fullPath = CManager.ResolvePath(targetFile);
 
-        if (VfsManager.TryStat(fullPath, out VfsStat st) && st.IsDirectory)
+        if (!VfsIO.Replace(fullPath, handle =>
         {
-            Output.WriteLine($"fallocate: '{targetFile}': Is a directory", ConsoleColor.Red);
+            byte[] zeros = new byte[Math.Min(length, 16384)];
+            for (long left = length; left > 0; left -= zeros.Length)
+            {
+                int n = (int)Math.Min(left, zeros.Length);
+                if (PManager.IsKillReq(pid) || handle.Write(zeros.AsSpan(0, n)) != n) return false;
+            }
+            return true;
+        }))
+        {
+            Output.WriteLine($"fallocate: cannot allocate '{targetFile}'", ConsoleColor.Red);
             PManager.Exit(pid, 1);
             return;
         }
-
-        if (VfsManager.TryStat(fullPath, out _))
-        {
-            VfsManager.TryUnlink(fullPath);
-        }
-
-        if (!VfsManager.TryCreateFile(fullPath, (VfsMode)420))
-        {
-            Output.WriteLine($"fallocate: '{targetFile}': Cannot create file", ConsoleColor.Red);
-            PManager.Exit(pid, 1);
-            return;
-        }
-
-        if (!VfsManager.TryOpenFile(fullPath, out var handle) || handle == null)
-        {
-            Output.WriteLine($"fallocate: '{targetFile}': Cannot open file for writing", ConsoleColor.Red);
-            PManager.Exit(pid, 1);
-            return;
-        }
-
-        using (handle)
-        {
-            byte[] zeroBuffer = new byte[(int)length];
-            handle.Write(zeroBuffer);
-            handle.TryFlush();
-        }
-
-        // Invalidate VFS cache slot for this modified file
-        VfsCacheEngine.Invalidate(fullPath);
 
         Output.Write("Preallocated ", ConsoleColor.Gray);
         Output.Write($"{FmtBytes(length)}", ConsoleColor.Green);

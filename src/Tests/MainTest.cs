@@ -577,6 +577,19 @@ public static class MainTest
             return bgPid > 0 && Exec($"wait {bgPid}") == 0 && Exec($"wait {bgPid}") != 0;
         });
 
+        Check("Background sleep runs directly and exits with 137", () =>
+        {
+            int parent = PManager.CurrentPid;
+            if (Exec("sleep 20 &") != 0) return false;
+            int job = JManager.FindPid(parent, "sleep 20");
+            if (job <= 0) return false;
+            bool direct = PManager.Get(job)?.Name == "sleep";
+            bool ok = PManager.Kill(job) && PManager.Wait(parent, job, out int code, timeoutMs: 4000)
+                && code == 137 && PManager.Get(job) == null;
+            JManager.Remove(job, out _);
+            return direct && ok;
+        });
+
         string quoted = "/tmp/quoted_pipe.txt";
         Check(Exec($"""echo "alpha beta|gamma" | grep "alpha beta|gamma" > {quoted}""") == 0 &&
             CManager.ReadFileText(quoted).Trim() == "alpha beta|gamma", "Quoted arguments and operators in a pipeline");
@@ -652,6 +665,14 @@ public static class MainTest
         CurBlock = block;
 
         // 1. Basic fill, hit & miss check
+        var tiny = new BlockCacheEngine(2, 64);
+        tiny.Put(1, [1]);
+        tiny.Put(2, [2, 3]);
+        Check(tiny.Invalidate(2) && tiny.Count == 1, "Invalidation releases a slot");
+        tiny.Put(3, [4]);
+        Check(tiny.ContainsKey(1) && tiny.Evictions == 0 && tiny.TryGet(3, out var page)
+            && page![1] == 0, "Reuse free slot without leaking previous bytes");
+
         BlockCacheEngine cache = new(4, 512, new ClockPolicy());
         byte[] dummy = new byte[] { 1, 2, 3 };
 
@@ -709,6 +730,23 @@ public static class MainTest
         string workDir = "/tmp/fdd_test";
         if (Directory.Exists(workDir)) Directory.Delete(workDir, true);
         Directory.CreateDirectory(workDir);
+
+        string source = workDir + "/source";
+        bool enabled = VfsCacheEngine.Enabled;
+        try
+        {
+            VfsCacheEngine.Enabled = false;
+            bool copied = CManager.WriteFileText(source, "abcdef", false)
+                && Exec($"dd if={source} of={workDir}/short bs=1 count=1") == 0;
+            VfsCacheEngine.Enabled = true;
+            Check(copied && CManager.ReadFileText(source) == "abcdef"
+                && CManager.ReadFileText(workDir + "/short") == "a", "Partial dd never seeds an incomplete cache page");
+            bool replaced = VfsIO.Replace(source, h => { h.Write(new byte[] { 42 }); return false; });
+            VfsCacheEngine.Invalidate(source);
+            Check(!replaced && CManager.ReadFileText(source) == "abcdef"
+                && Directory.GetFiles(workDir).Length == 2, "Failed replacement preserves original and cleans temporary");
+        }
+        finally { VfsCacheEngine.Enabled = enabled; }
 
         string fallocFile = $"{workDir}/allocated.dat";
         Check(Exec($"fallocate -l 4K {fallocFile}") == 0 && File.Exists(fallocFile) && new FileInfo(fallocFile).Length == 4096, "fallocate 4K preallocation");

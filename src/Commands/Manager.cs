@@ -67,24 +67,21 @@ public static class CManager
     public static bool WriteFileText(string path, string text, bool append)
     {
         string full = ResolvePath(path);
-        if (!append && VfsManager.TryStat(full, out _))
-        {
-            if (!VfsManager.TryUnlink(full)) return false;
-        }
-        if (!VfsManager.TryStat(full, out _))
-        {
-            if (!VfsManager.TryCreateFile(full, (VfsMode)420)) return false;
-        }
-        if (!VfsManager.TryOpenFile(full, out var h) || h == null) return false;
-        using (h)
-        {
-            if (append && !h.TrySeek(0, SeekWhence.End)) return false;
-            byte[] bytes = Encoding.UTF8.GetBytes(text);
-            if ((bytes.Length > 0 && h.Write(bytes) != bytes.Length) || !h.TryFlush()) return false;
-        }
+        byte[] bytes = Encoding.UTF8.GetBytes(text);
+        if (!append)
+            return VfsIO.Replace(full, h => bytes.Length == 0 || h.Write(bytes) == bytes.Length);
 
-        VfsCacheEngine.Invalidate(full);
-        return true;
+        lock (VfsCacheEngine.FileAccessLock)
+        {
+            if (!VfsManager.TryStat(full, out _) && !VfsManager.TryCreateFile(full, (VfsMode)420)) return false;
+            if (!VfsManager.TryOpenFile(full, out var h) || h == null) return false;
+            using (h)
+            {
+                if (!h.TrySeek(0, SeekWhence.End)) return false;
+                VfsCacheEngine.Invalidate(full);
+                return (bytes.Length == 0 || h.Write(bytes) == bytes.Length) && h.TryFlush();
+            }
+        }
     }
 
     public static string[] SplitArgs(string input)
@@ -221,7 +218,8 @@ public static class CManager
     private static int StartBackgroundJob(string input, int parentPid)
     {
         // The integration suite pauses services and captures output across the shell.
-        foreach (string stage in SplitPipeline(input))
+        var stages = SplitPipeline(input);
+        foreach (string stage in stages)
         {
             ParseRedirection(stage, out string command, out _, out _, out _);
             string[] args = SplitArgs(command);
@@ -232,8 +230,21 @@ public static class CManager
             }
         }
 
-        int pid = PManager.Start(input, [], (pid, _) =>
-            PManager.Exit(pid, ExecutePipeline(input, pid)), parentPid);
+        // A standalone external command already has its own process.
+        ParseRedirection(input, out string text, out var source, out var destination, out _);
+        string[] argv = SplitArgs(text);
+        int pid;
+        if (stages.Count == 1 && source == null && destination == null && argv.Length > 0 &&
+            CmdRegistry.Get(argv[0]) is { IsBuiltin: false } commandEntry)
+        {
+            pid = PManager.Start(commandEntry.Name, argv,
+                (child, arguments) => RunCommand(commandEntry, child, arguments), parentPid);
+        }
+        else
+        {
+            pid = PManager.Start(input, [], (child, _) =>
+                PManager.Exit(child, ExecutePipeline(input, child)), parentPid);
+        }
         if (pid <= 0)
         {
             Output.WriteLine("novsh: cannot start background job", ConsoleColor.Red);
@@ -256,7 +267,10 @@ public static class CManager
         string? stdin = null;
         int status = 0;
         for (int i = 0; i < stages.Count; i++)
+        {
+            if (PManager.IsKillReq(parentPid)) return 137;
             status = ExecuteStage(stages[i], parentPid, stdin, i < stages.Count - 1, out stdin);
+        }
         return status;
     }
 
@@ -320,7 +334,8 @@ public static class CManager
         {
             int pid = PManager.Start(entry.Name, args, (child, arguments) => RunCommand(entry, child, arguments),
                 parentPid, isWaited: true, stdinText: stdin, captureStdout: capture);
-            if (pid <= 0 || !PManager.Wait(parentPid, pid, out status, out output)) return 1;
+            if (pid <= 0 || !PManager.Wait(parentPid, pid, out status, out output, forwardKill: true)) return 1;
+            if (PManager.IsKillReq(parentPid)) return 137;
         }
 
         if (outFile == null)

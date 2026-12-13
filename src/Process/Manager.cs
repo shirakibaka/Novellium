@@ -378,7 +378,7 @@ public static class PManager
     public static bool Wait(int parentPid, int pid, out int exitCode, int callerPid = 0, int timeoutMs = -1)
         => Wait(parentPid, pid, out exitCode, out _, callerPid, timeoutMs);
 
-    public static bool Wait(int parentPid, int pid, out int exitCode, out string output, int callerPid = 0, int timeoutMs = -1)
+    public static bool Wait(int parentPid, int pid, out int exitCode, out string output, int callerPid = 0, int timeoutMs = -1, bool forwardKill = false)
     {
         exitCode = 0;
         output = string.Empty;
@@ -391,7 +391,8 @@ public static class PManager
             long startTick = Environment.TickCount64;
             while (timeoutMs < 0 || (Environment.TickCount64 - startTick) < timeoutMs)
             {
-                if (checkPid > 0 && IsKillReq(checkPid)) return false;
+                bool cancelled = checkPid > 0 && IsKillReq(checkPid);
+                if (cancelled && !forwardKill) return false;
 
                 using (LockTable())
                 {
@@ -408,6 +409,8 @@ public static class PManager
                     }
 
                     if (process.ParentPid != parentPid) return false;
+                    // A job owns its stage until it exits, even after cancellation.
+                    if (cancelled) process.KillReq = true;
                     if (process.State == PState.Zombie)
                     {
                         output = process.OutputBuffer;

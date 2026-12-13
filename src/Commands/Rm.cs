@@ -56,7 +56,7 @@ public static class Rm
                 hasError = true;
                 continue;
             }
-            if (!VfsManager.TryUnlink(path))
+            if (!VfsIO.Remove(path))
             {
                 Output.WriteLine($"rm: cannot remove '{file}': Operation failed", ConsoleColor.Red);
                 hasError = true;
