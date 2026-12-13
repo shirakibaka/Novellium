@@ -17,7 +17,10 @@ log and jobs. Use Tab or Shift+Tab to switch panels, 1–3 to select a panel,
 R to refresh and Esc to return to novsh.
 
 The console uses [Spleen 8×16](Fonts/README.md) with CP437 box-drawing
-glyphs for the dashboard frames.
+glyphs for the dashboard frames. In interactive novsh, reports such as
+`help`, `dmesg` and long listings get a frame from six lines when the
+result fits the terminal. Reports that exceed the space get a section
+heading. Redirected and piped output uses the command's plain format.
 
 Use `help` for the registry, `help NAME` or `NAME --help` for details.
 The short form `-h` also shows help except for `df` and `free`, where it

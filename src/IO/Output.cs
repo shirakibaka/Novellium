@@ -3,6 +3,7 @@ using System;
 using System.Text;
 using Novellium.Process;
 using Novellium.Services;
+using Novellium.Tui;
 
 namespace Novellium.IO;
 
@@ -11,6 +12,28 @@ public static class Output
     private static readonly object Lock = new();
     private static bool IsCapturing = false;
     private static readonly StringBuilder CapturedBuffer = new();
+
+    [ThreadStatic]
+    private static CommandReport? report;
+
+    internal static bool HasCommandReport => report != null;
+
+    internal static void BeginReport(string title)
+    {
+        int width = Console.WindowWidth - 1;
+        int height = Console.WindowHeight;
+        if (width >= 28 && height >= 9) report = new CommandReport(title, width, height);
+    }
+
+    internal static void EndReport()
+    {
+        CommandReport? completed = report;
+        report = null;
+        completed?.Finish();
+    }
+
+    internal static void WriteReportPart(string text, bool line, ConsoleColor? color) =>
+        WriteConsole(text, line, color, direct: false);
 
     public static string GetStdin()
     {
@@ -136,7 +159,8 @@ public static class Output
             }
             return;
         }
-        WriteConsole(text, line, color, direct: false);
+        if (report != null) report.Write(text, line, color);
+        else WriteConsole(text, line, color, direct: false);
     }
 
     private static void WriteConsole(string text, bool line, ConsoleColor? color, bool direct)

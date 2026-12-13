@@ -186,6 +186,7 @@ public static class CManager
         }
 
         bool capture = pipeOutput || outFile != null;
+        bool decorate = interactive && inFile == null && !capture;
         int status = ExitStatus.Success;
         string output = "";
         if (entry.IsBuiltin)
@@ -200,7 +201,7 @@ public static class CManager
             process.BuiltinStatus = ExitStatus.Success;
             try
             {
-                RunCommand(entry, parentPid, args);
+                RunCommand(entry, parentPid, args, decorate);
                 status = process.BuiltinStatus;
                 output = process.StdoutBuffer?.ToString() ?? "";
             }
@@ -218,7 +219,7 @@ public static class CManager
         }
         else
         {
-            int pid = PManager.Start(entry.Name, args, (child, arguments) => RunCommand(entry, child, arguments),
+            int pid = PManager.Start(entry.Name, args, (child, arguments) => RunCommand(entry, child, arguments, decorate),
                 parentPid, isWaited: true, stdinText: stdin, captureStdout: capture);
             if (pid <= 0 || !PManager.Wait(parentPid, pid, out status, out output, forwardKill: true)) return ExitStatus.Failure;
             if (PManager.IsKillReq(parentPid)) return ExitStatus.Killed;
@@ -241,12 +242,32 @@ public static class CManager
         => args.Length == 2 && (args[1] == "--help" ||
             (args[1] == "-h" && entry.Name is not ("df" or "free")));
 
-    private static void RunCommand(CmdEntry entry, int pid, string[] args)
+    private static void RunCommand(CmdEntry entry, int pid, string[] args, bool decorate = false)
     {
-        if (IsHelpRequest(entry, args))
-            entry.HelpHandler();
-        else
-            entry.Handler(pid, args);
+        bool help = IsHelpRequest(entry, args);
+        string? title = help ? "Help: " + entry.Name : entry.Name switch
+        {
+            "help" => args.Length == 1 ? "Novellium Commands" : "Help: " + args[1],
+            "ps" => "Processes",
+            "jobs" => "Jobs",
+            "dmesg" => "System log",
+            "ls" => "Directory listing",
+            "tree" => "Directory tree",
+            "find" => "Search results",
+            "stat" => "File information",
+            _ => null
+        };
+        bool report = decorate && title != null && !Output.HasPlainOutput;
+        if (report) Output.BeginReport(title!);
+        try
+        {
+            if (help) entry.HelpHandler();
+            else entry.Handler(pid, args);
+        }
+        finally
+        {
+            if (report) Output.EndReport();
+        }
     }
 
     // Keep parent-mutating builtins and intermediate redirects on the sequential path.

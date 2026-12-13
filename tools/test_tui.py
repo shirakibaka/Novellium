@@ -75,6 +75,19 @@ def exercise(guest, disk, cycles, focus_switches):
     guest.wait('mounted' if disk else 'mount-error')
     guest.wait('ready')
     guest.screenshot('boot')
+    if disk:
+        guest.command('help')
+        guest.wait('ready')
+        guest.screenshot('help-report')
+        guest.command('dmesg')
+        guest.wait('ready')
+        guest.screenshot('log-report')
+        guest.command('help > /tmp/help-output')
+        guest.wait('ready')
+        guest.command('head -n 2 /tmp/help-output')
+        guest.wait('ready')
+        guest.screenshot('plain-help')
+
     if not disk:
         guest.command('dashboard')
         guest.wait('dashboard open ')

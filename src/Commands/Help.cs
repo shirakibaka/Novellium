@@ -30,9 +30,13 @@ public static class Help
     public static void Show()
     {
         bool plain = Output.HasPlainOutput;
-        Output.WriteLine(plain ? "Novellium Commands:" : "Novellium Commands",
-            Theme.Foreground(UiRole.Heading));
-        Output.WriteLine();
+        bool report = Output.HasCommandReport;
+        if (!report)
+        {
+            Output.WriteLine(plain ? "Novellium Commands:" : "Novellium Commands",
+                Theme.Foreground(UiRole.Heading));
+            Output.WriteLine();
+        }
 
         int maxLen = 0;
         foreach (CmdEntry cmd in CmdRegistry.GetAll())
@@ -41,7 +45,7 @@ public static class Help
         }
         maxLen = Math.Max(maxLen + 2, 12);
 
-        int width = plain ? 0 : Console.WindowWidth;
+        int width = plain ? 0 : Console.WindowWidth - (report ? 4 : 0);
         foreach (CmdEntry cmd in CmdRegistry.GetAll())
         {
             string prefix = $"  {cmd.Name.PadRight(maxLen)} ";
