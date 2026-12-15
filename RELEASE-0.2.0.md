@@ -1,56 +1,35 @@
-# Novellium 0.2.0 · Streams
+## Novellium 0.2.0 · Streams
 
-15 декабря 2026 года · x86_64 · Cosmos Gen3 3.0.88 · .NET 10
+Novellium 0.2.0 brings parallel text pipelines, separate error output and a new terminal dashboard to the x86_64 shell.
 
-Коммит сборки `4e24a74` в `dev` включает все изменения из `main` на `eb25ee2`.
-На момент сравнения между этими точками в dev добавилось 15 коммитов.
-Из 79 затронутых файлов 27 добавлены, 51 изменён, один удалён.
-В подсчёт входят ISO и образ диска. Этот файл добавлен отдельным коммитом.
+### What's new
 
-## Что изменилось по сравнению с main
+- **Parallel pipelines.** Supported commands run in separate processes connected by 4 KiB byte pipes. In `cat big.txt | head -n 1`, the reader closes after one line and the writer stops reading early. The shell collects both processes before returning to the prompt.
+- **Standard streams.** Each process has descriptors for stdin, stdout and stderr. Use `2> errors.txt` to capture diagnostics or `2>&1` to send them to the current stdout destination. Redirections apply from left to right.
+- **Job control.** Run `kill <pid>` with the background job PID to cancel a pipeline, including stages waiting on an empty or full buffer. Use `wait <pid>` to collect status 137.
+- **Terminal.** The new `dashboard` displays the current directory, system log and jobs. The shell uses Spleen 8×16, frames long interactive reports and restores typed commands after background notifications. The `root:~/ $` prompt highlights the current path in cyan.
+- **Storage.** File utilities read pages on demand, cache keys preserve case and file replacement uses a temporary file followed by flush and rename. The log daemon retries partial writes in order and reports dropped entries.
+- **Diagnostics.** Boot failures include the mount error. The QEMU runner supports regression, seeded shuffle, stress tests and HTML reports.
 
-| Подсистема | main | dev 0.2.0 |
-|---|---|---|
-| novsh | Отдельный разбор аргументов и стадий, передача текста после завершения команды | Общий разбор кавычек, операторов и перенаправлений. Синтаксические ошибки выявляются до запуска |
-| Потоки | Строковый stdin и накопитель stdout в процессе | У каждого процесса таблица стандартных дескрипторов 0, 1, 2. Диагностика идёт в stderr. Встроенные команды восстанавливают дескрипторы оболочки |
-| Конвейеры | Последовательная передача накопленного вывода | Поддерживаемые фильтры работают в отдельных процессах. Между соседними стадиями кольцевой буфер на 4096 байт. При закрытии читателя писатель выходит из ожидания |
-| Процессы | Ожидание дочерних процессов и сбор зомби | Защищены короткие операции с таблицей процессов. Опрос wait с нулевым тайм-аутом атомарен. Статус фоновой задачи доступен один раз. Отмена конвейера будит обе стороны |
-| Файлы | Кэш страниц с чтением файла целиком для ряда команд, ключ пути приводился к нижнему регистру | Загрузка страниц по требованию с учётом регистра пути. head останавливается раньше, tail ищет с конца, wc -c берёт размер из метаданных. Замена файлов через временный файл, сброс и переименование |
-| Журнал | Периодическая выгрузка всей очереди | Пакеты по 32 записи, очередь на 500 записей, счётчик потерь и продолжение частичной записи с сохранённого смещения |
-| Интерфейс | Текстовая оболочка и 35 команд | 36 команд с dashboard, панели каталога, журнала и заданий. Шрифт Spleen 8×16 с CP437. Длинные интерактивные отчёты получают рамки. Приглашение восстанавливается после фоновых уведомлений |
-| Загрузка | Инициализация Ext2 и файлов версии при создании структуры | Видимая причина ошибки монтирования, диагностика паники, обновление штатных файлов версии 0.1.0 при загрузке старого диска |
-| Проверки | Встроенная команда test | Автоматизация QEMU через QMP и COM1, отдельные слои qcow2, режимы regression, shuffle и stress, отчёты HTML и JSON, интерактивный сценарий |
+### Getting started
 
-## Что увидит пользователь
-
-Приглашение в корне выглядит как `root:~/ $`, в /tmp как `root:~/tmp $`. Голубым выделяется путь. Имя root задано в приглашении. Символ ~ обозначает начало отображаемого пути от корня файловой системы.
+Download **Novellium-0.2.0-x86_64.zip** from the release assets. Extract it and run these commands from the extracted directory on Linux.
 
 ```sh
-cat big.txt | head -n 1
-cat file missing > output 2> errors
-cat missing 2>&1 | grep missing
-sleep 30 | head -n 1 &
+sha256sum -c SHA256SUMS
+gzip -dk disk.gz
+qemu-system-x86_64 -M pc -cpu qemu64 -m 512M -smp 2 -boot d \
+  -cdrom Novellium.iso -device ahci,id=ahci \
+  -drive id=disk,file=disk,format=raw,if=none \
+  -device ide-hd,drive=disk,bus=ahci.0
 ```
 
-Для отмены последней задачи передайте выведенный PID командам `kill` и `wait`.
-Ожидаемый код завершения задачи равен 137. Порядок перенаправления важен.
-В `> output 2>&1` оба потока идут в файл. В `2>&1 > output` диагностика сохраняет исходное направление stdout.
+The archive includes a Release ISO and a clean 512 MiB Ext2 disk. First boot creates the system directories and release files. To upgrade an existing installation, attach your existing disk to the new ISO. The system updates the stock 0.1.0 version files at startup.
 
-Параллельное выполнение охватывает потоковые цепочки с grep, head, tail и wc, а также sleep для проверки ожидания. При перенаправлении stdin, перенаправлении stdout промежуточной стадии и командах, меняющих состояние оболочки, используется последовательный путь. Вывод в файл накапливается до завершения команды. Размер канала ограничивает объём передаваемых байтов, но длинная строка может занимать больше 4 КиБ.
+### Verification and limitations
 
-## Установка и обновление
+The Release ISO booted twice in QEMU and retained a file across boots. The diagnostic build passed 159 checks on each of three boots. Interactive checks covered blocked readers and writers, cancellation, EOF, error redirection and dashboard operation with and without a disk.
 
-Загрузочный образ [dist/Novellium.iso](dist/Novellium.iso) собран в Release без тестовых событий COM1. [disk.gz](disk.gz) содержит новый сырой диск Ext2 на 512 МиБ. До первой загрузки в корне есть только служебный каталог lost+found. В новом каталоге распакуйте архив командой `gzip -dk disk.gz` и подключите файл disk как AHCI. При обновлении существующей установки подключите её прежний диск к новому ISO.
+Pipelines that change shell state or redirect intermediate stdout still run sequentially. File redirection buffers output until command completion. The built-in suite pauses syslogd disk writes. Concurrent log writes, prolonged mixed workloads and disk fault handling still need dedicated validation.
 
-| Файл | SHA-256 |
-|---|---|
-| dist/Novellium.iso | `45184c11b5132c00f30c5b99f76ad1051ce68366c998c33729af307b86038495` |
-| disk.gz | `c88c03fb1ccb7e85b739770b0bc2262d2ce42ad1524bc1f81f3785f681126dbd` |
-
-## Приёмка и слияние
-
-- Чистая файловая система прошла e2fsck. Распакованный архив побайтово соответствует исходному образу по SHA-256.
-- Release ISO дважды загружен в QEMU на отдельной копии диска. Проверены приветствие, uname -r, /etc/version, /etc/os-release и чтение файла после перезапуска.
-- Диагностическая сборка прошла 477 из 477 проверок за три загрузки на новом диске. Интерактивный сценарий подтвердил отмену при пустом и полном канале, возврат приглашения, раннее закрытие, EOF, перенаправление ошибок и запуск dashboard с диском и без него.
-- Проверки в test приостанавливают запись syslogd на диск. Длительная смешанная нагрузка, одновременная запись журнала и ошибки носителя остаются отдельными задачами.
-- На проверенной базе main возможен fast-forward. Перед публикацией обновить ссылки origin, сверить базу и повторить проверку при появлении новых коммитов. После слияния привязать тег v0.2.0 к принятому коммиту main и приложить ISO, disk.gz и контрольные суммы к релизу.
+[Full comparison with the previous main branch](https://github.com/shirakibaka/Novellium/compare/eb25ee2...v0.2.0)

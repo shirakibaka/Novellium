@@ -1,0 +1,32 @@
+name: Publish Novellium 0.2.0
+on:
+  push:
+    tags: ['v0.2.0']
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify and package the tested images
+        run: |
+          echo '45184c11b5132c00f30c5b99f76ad1051ce68366c998c33729af307b86038495  dist/Novellium.iso' | sha256sum -c -
+          echo 'c88c03fb1ccb7e85b739770b0bc2262d2ce42ad1524bc1f81f3785f681126dbd  disk.gz' | sha256sum -c -
+          cp dist/Novellium.iso .
+          sha256sum Novellium.iso disk.gz RELEASE-0.2.0.md > SHA256SUMS
+          touch -t 202612150000 Novellium.iso disk.gz RELEASE-0.2.0.md SHA256SUMS
+          zip -X -9 Novellium-0.2.0-x86_64.zip Novellium.iso disk.gz RELEASE-0.2.0.md SHA256SUMS
+          unzip -t Novellium-0.2.0-x86_64.zip
+      - name: Publish and verify the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.2.0 Novellium-0.2.0-x86_64.zip --verify-tag --title 'Novellium 0.2.0 — Streams' --notes-file RELEASE-0.2.0.md
+          gh release download v0.2.0 --pattern '*.zip' --dir downloaded
+          cmp Novellium-0.2.0-x86_64.zip downloaded/Novellium-0.2.0-x86_64.zip
+          gh release view v0.2.0 --json isDraft,isPrerelease --jq '.isDraft == false and .isPrerelease == false' | grep -x true
