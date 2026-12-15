@@ -1,7 +1,6 @@
 // Output.cs — Thread-safe console I/O and formatted diagnostic logging
 using System;
 using System.Text;
-using Novellium.Process;
 using Novellium.Services;
 using Novellium.Tui;
 
@@ -35,11 +34,7 @@ public static class Output
     internal static void WriteReportPart(string text, bool line, ConsoleColor? color) =>
         WriteConsole(text, line, color, direct: false);
 
-    public static string GetStdin()
-    {
-        PInfo? proc = PManager.Get(PManager.CurrentPid);
-        return proc?.StdinText ?? string.Empty;
-    }
+    public static string GetStdin() => DescriptorTable.Current?.ReadInput() ?? string.Empty;
 
     public static void StartCapture()
     {
@@ -127,8 +122,19 @@ public static class Output
         }
     }
 
-    internal static bool HasPlainOutput => TextPipe.Output != null ||
-        PManager.Get(PManager.CurrentPid)?.StdoutBuffer != null || IsCaptureActive;
+    private static bool HasBoundOutput
+    {
+        get
+        {
+            var descriptors = DescriptorTable.Current;
+            return descriptors?.GetWriter(DescriptorTable.StandardOutput) != null || descriptors?.OutputCapture != null;
+        }
+    }
+
+    internal static bool HasPlainOutput => HasBoundOutput || IsCaptureActive;
+
+    internal static bool PipeStopped =>
+        DescriptorTable.Current?.GetWriter(DescriptorTable.StandardOutput)?.Stopped == true;
 
     public static void WriteDirect(string text, ConsoleColor? color = null) =>
         WriteConsole(text, false, color, direct: true);
@@ -142,15 +148,19 @@ public static class Output
     public static void Write(string text, ConsoleColor color) => WriteRouted(text, false, color);
     public static void WriteLine(string text, ConsoleColor color) => WriteRouted(text, true, color);
 
-    private static void WriteRouted(string text, bool line, ConsoleColor? color = null)
+    public static void WriteErrorLine(string text, ConsoleColor color = ConsoleColor.Red) =>
+        WriteRouted(text, true, color, DescriptorTable.StandardError);
+
+    private static void WriteRouted(string text, bool line, ConsoleColor? color = null,
+        int descriptor = DescriptorTable.StandardOutput)
     {
-        if (TextPipe.Output is { } pipe)
+        var descriptors = DescriptorTable.Current;
+        if (descriptors?.GetWriter(descriptor) is { } writer)
         {
-            if (text.Length != 0) pipe.Write(text);
-            if (line) pipe.Write("\n");
+            writer.Write(text, line);
             return;
         }
-        if (PManager.Get(PManager.CurrentPid)?.StdoutBuffer is { } buffer)
+        if (descriptors?.GetCapture(descriptor) is { } buffer)
         {
             lock (buffer)
             {
@@ -203,8 +213,7 @@ public static class Output
 
     public static void Clear()
     {
-        PInfo? proc = PManager.Get(PManager.CurrentPid);
-        if (TextPipe.Output != null || proc?.StdoutBuffer != null) return;
+        if (HasBoundOutput) return;
 
         lock (Lock)
         {
@@ -213,11 +222,17 @@ public static class Output
     }
 
     public static void WriteTag(string tag, ConsoleColor tagColor, string text, ConsoleColor? textColor = null)
+        => WriteTag(tag, tagColor, text, textColor, DescriptorTable.StandardOutput);
+
+    internal static void WriteErrorTag(string tag, ConsoleColor tagColor, string text)
+        => WriteTag(tag, tagColor, text, null, DescriptorTable.StandardError);
+
+    private static void WriteTag(string tag, ConsoleColor tagColor, string text, ConsoleColor? textColor, int descriptor)
     {
-        PInfo? proc = PManager.Get(PManager.CurrentPid);
-        if (TextPipe.Output != null || proc?.StdoutBuffer != null)
+        var descriptors = DescriptorTable.Current;
+        if (descriptors?.GetCapture(descriptor) != null || descriptors?.GetWriter(descriptor) != null)
         {
-            Write($"[{tag}] {text}\n");
+            WriteRouted($"[{tag}] {text}\n", false, descriptor: descriptor);
             return;
         }
 
@@ -261,7 +276,7 @@ public static class OutputInfo
 
     public static void Error(string text)
     {
-        Output.WriteTag("ERROR", ConsoleColor.Red, text);
+        Output.WriteErrorTag("ERROR", ConsoleColor.Red, text);
         Syslogd.Log(LogLevel.Error, "system", text);
     }
 

@@ -30,8 +30,8 @@ public static class Ls
                 if (a == "--all") showAll = true;
                 else
                 {
-                    Output.WriteLine($"ls: unrecognized option '{a}'", ConsoleColor.Red);
-                    Output.WriteLine("Try 'ls --help' for more information.", ConsoleColor.Gray);
+                    Output.WriteErrorLine($"ls: unrecognized option '{a}'");
+                    Output.WriteErrorLine("Try 'ls --help' for more information.", ConsoleColor.Gray);
                     PManager.Exit(pid, ExitStatus.Failure);
                     return;
                 }
@@ -46,8 +46,8 @@ public static class Ls
                     else if (c == '1') onePerLine = true;
                     else
                     {
-                        Output.WriteLine($"ls: invalid option -- '{c}'", ConsoleColor.Red);
-                        Output.WriteLine("Try 'ls --help' for more information.", ConsoleColor.Gray);
+                        Output.WriteErrorLine($"ls: invalid option -- '{c}'");
+                        Output.WriteErrorLine("Try 'ls --help' for more information.", ConsoleColor.Gray);
                         PManager.Exit(pid, ExitStatus.Failure);
                         return;
                     }
@@ -79,7 +79,7 @@ public static class Ls
     {
         if (!VfsManager.TryStat(path, out VfsStat targetStat))
         {
-            Output.WriteLine($"ls: cannot access '{orig}': No such file or directory", ConsoleColor.Red);
+            Output.WriteErrorLine($"ls: cannot access '{orig}': No such file or directory");
             return false;
         }
 
@@ -93,7 +93,7 @@ public static class Ls
         var list = ReadDirectory(path, targetStat, showAll, out string? error);
         if (list == null)
         {
-            Output.WriteLine($"ls: {error} '{orig}'", ConsoleColor.Red);
+            Output.WriteErrorLine($"ls: {error} '{orig}'");
             return false;
         }
 

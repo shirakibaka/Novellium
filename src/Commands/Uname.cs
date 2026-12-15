@@ -30,8 +30,8 @@ public static class Uname
                     else if (c == 'm') mach = true;
                     else
                     {
-                        Output.WriteLine($"uname: invalid option -- '{c}'", ConsoleColor.Red);
-                        Output.WriteLine("Try 'uname --help' for more information.", ConsoleColor.Gray);
+                        Output.WriteErrorLine($"uname: invalid option -- '{c}'");
+                        Output.WriteErrorLine("Try 'uname --help' for more information.", ConsoleColor.Gray);
                         PManager.Exit(pid, ExitStatus.Failure);
                         return;
                     }

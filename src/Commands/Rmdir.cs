@@ -19,8 +19,8 @@ public static class Rmdir
             string a = args[i];
             if (a.StartsWith('-') && a.Length > 1)
             {
-                Output.WriteLine($"rmdir: invalid option -- '{a}'", ConsoleColor.Red);
-                Output.WriteLine("Try 'rmdir --help' for more information.", ConsoleColor.Gray);
+                Output.WriteErrorLine($"rmdir: invalid option -- '{a}'");
+                Output.WriteErrorLine("Try 'rmdir --help' for more information.", ConsoleColor.Gray);
                 PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
@@ -29,8 +29,8 @@ public static class Rmdir
 
         if (dirs.Count == 0)
         {
-            Output.WriteLine("usage: rmdir [OPTION]... DIRECTORY...", ConsoleColor.Yellow);
-            Output.WriteLine("Try 'rmdir --help' for more information.", ConsoleColor.Gray);
+            Output.WriteErrorLine("usage: rmdir [OPTION]... DIRECTORY...", ConsoleColor.Yellow);
+            Output.WriteErrorLine("Try 'rmdir --help' for more information.", ConsoleColor.Gray);
             PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
@@ -41,13 +41,13 @@ public static class Rmdir
             string path = CManager.ResolvePath(dir);
             if (!VfsManager.TryStat(path, out VfsStat stat))
             {
-                Output.WriteLine($"rmdir: failed to remove '{dir}': No such file or directory", ConsoleColor.Red);
+                Output.WriteErrorLine($"rmdir: failed to remove '{dir}': No such file or directory");
                 hasError = true;
                 continue;
             }
             if (!stat.IsDirectory)
             {
-                Output.WriteLine($"rmdir: failed to remove '{dir}': Not a directory", ConsoleColor.Red);
+                Output.WriteErrorLine($"rmdir: failed to remove '{dir}': Not a directory");
                 hasError = true;
                 continue;
             }
@@ -66,7 +66,7 @@ public static class Rmdir
 
                 if (!deleted)
                 {
-                    Output.WriteLine($"rmdir: failed to remove '{dir}': Directory not empty or busy", ConsoleColor.Red);
+                    Output.WriteErrorLine($"rmdir: failed to remove '{dir}': Directory not empty or busy");
                     hasError = true;
                 }
             }

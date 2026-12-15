@@ -22,8 +22,8 @@ public static class Wc
             else if (a == "-c") bytesOnly = true;
             else if (a.StartsWith('-') && a.Length > 1)
             {
-                Output.WriteLine($"wc: invalid option -- '{a}'", ConsoleColor.Red);
-                Output.WriteLine("Try 'wc --help' for more information.", ConsoleColor.Gray);
+                Output.WriteErrorLine($"wc: invalid option -- '{a}'");
+                Output.WriteErrorLine("Try 'wc --help' for more information.", ConsoleColor.Gray);
                 PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
@@ -37,22 +37,15 @@ public static class Wc
 
         if (files.Count == 0 || (files.Count == 1 && files[0] == "-"))
         {
-            if (TextPipe.Input is { } pipe)
+            if (DescriptorTable.Current?.InputPipe is { } pipe)
             {
                 var totals = new Counts();
-                long bytes = 0;
-                var encoder = Encoding.UTF8.GetEncoder();
-                byte[] buffer = new byte[Encoding.UTF8.GetMaxByteCount(8192)];
-                pipe.Consume = chunk =>
+                long bytes = PipeText.Chunks(pipe, chunk =>
                 {
                     totals.Add(chunk);
-                    bytes += encoder.GetBytes(chunk.AsSpan(), buffer, false);
-                };
-                pipe.Finish = () =>
-                {
-                    bytes += encoder.GetBytes(ReadOnlySpan<char>.Empty, buffer, true);
-                    PrintCounts(totals.Lines, totals.Words, bytes, null, linesOnly, wordsOnly, bytesOnly);
-                };
+                    return true;
+                });
+                PrintCounts(totals.Lines, totals.Words, bytes, null, linesOnly, wordsOnly, bytesOnly);
             }
             else CountAndPrint(Output.GetStdin(), label: null, linesOnly, wordsOnly, bytesOnly);
             return;
@@ -64,7 +57,7 @@ public static class Wc
             string path = CManager.ResolvePath(f);
             if (!Cosmos.Kernel.System.Vfs.VfsManager.TryStat(path, out var st) || st.IsDirectory)
             {
-                Output.WriteLine($"wc: '{f}': No such file or directory", ConsoleColor.Red);
+                Output.WriteErrorLine($"wc: '{f}': No such file or directory");
                 PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
@@ -72,7 +65,7 @@ public static class Wc
             var counts = new Counts();
             if ((linesOnly || wordsOnly) && !FileText.Chunks(path, counts.Add))
             {
-                Output.WriteLine($"wc: read failed: {f}", ConsoleColor.Red);
+                Output.WriteErrorLine($"wc: read failed: {f}");
                 PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }

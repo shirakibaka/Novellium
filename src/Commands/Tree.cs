@@ -38,8 +38,8 @@ public static class Tree
             }
             else if (a.StartsWith('-') && a.Length > 1)
             {
-                Output.WriteLine($"tree: invalid option -- '{a}'", ConsoleColor.Red);
-                Output.WriteLine("Try 'tree --help' for more information.", ConsoleColor.Gray);
+                Output.WriteErrorLine($"tree: invalid option -- '{a}'");
+                Output.WriteErrorLine("Try 'tree --help' for more information.", ConsoleColor.Gray);
                 PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
@@ -48,7 +48,7 @@ public static class Tree
         string fullPath = CManager.ResolvePath(targetPath);
         if (!VfsManager.TryStat(fullPath, out VfsStat rootStat))
         {
-            Output.WriteLine($"tree: '{targetPath}': No such file or directory", ConsoleColor.Red);
+            Output.WriteErrorLine($"tree: '{targetPath}': No such file or directory");
             PManager.Exit(pid, ExitStatus.Failure);
             return;
         }

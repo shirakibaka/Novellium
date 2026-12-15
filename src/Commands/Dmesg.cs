@@ -20,8 +20,8 @@ public static class Dmesg
             if (a is "-c" or "--clear") clear = true;
             else
             {
-                Output.WriteLine($"dmesg: invalid option '{a}'", ConsoleColor.Red);
-                Output.WriteLine("Try 'dmesg --help' for more information.", ConsoleColor.Gray);
+                Output.WriteErrorLine($"dmesg: invalid option '{a}'");
+                Output.WriteErrorLine("Try 'dmesg --help' for more information.", ConsoleColor.Gray);
                 PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }

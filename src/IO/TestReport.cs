@@ -14,12 +14,20 @@ internal static class TestReport
     private static extern void Write(ushort port, byte value);
 
     private static bool unavailable;
+    private static readonly object OutputLock = new();
 #endif
 
     [Conditional("TEST_REPORTING")]
     internal static void Emit(string message)
     {
 #if TEST_REPORTING
+        lock (OutputLock) WriteFrame(message);
+#endif
+    }
+
+#if TEST_REPORTING
+    private static void WriteFrame(string message)
+    {
         if (unavailable) return;
         // Keep arbitrary exception text inside a single ASCII protocol record.
         string frame = "\nNV1 " + message + "\n";
@@ -39,6 +47,6 @@ internal static class TestReport
             // Cosmos writes ASCII concurrently. Tag every protocol byte.
             Write(0x3f8, (byte)(c | 0x80));
         }
-#endif
     }
+#endif
 }

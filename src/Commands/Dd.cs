@@ -45,7 +45,7 @@ public static class Dd
         bool generated = random || inFile is "/dev/zero" or "zero";
         if (blockSize <= 0 || count < 0 || (count != long.MaxValue && count > long.MaxValue / blockSize))
         {
-            Output.WriteLine("dd: invalid size or count", ConsoleColor.Red);
+            Output.WriteErrorLine("dd: invalid size or count");
             PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
@@ -103,7 +103,7 @@ public static class Dd
         bool stdout = string.IsNullOrEmpty(outFile);
         if (!(stdout ? Copy(null) : VfsIO.Replace(CManager.ResolvePath(outFile!), Copy)))
         {
-            Output.WriteLine("dd: copy failed", ConsoleColor.Red);
+            Output.WriteErrorLine("dd: copy failed");
             PManager.Exit(pid, ExitStatus.Failure);
             return;
         }

@@ -43,7 +43,7 @@ class Guest:
     def type(self, text):
         special = {' ': ('spc',), '/': ('slash',), '&': ('shift', '7'),
                    '>': ('shift', 'dot'), '<': ('shift', 'comma'),
-                   '|': ('shift', 'backslash'), '-': ('minus',)}
+                   '|': ('shift', 'backslash'), '-': ('minus',), '.': ('dot',)}
         for character in text:
             self.key(*special.get(character, (character,)))
 
@@ -63,7 +63,7 @@ class Guest:
                     raise RuntimeError(event)
                 if event.startswith(expected):
                     print(event, flush=True)
-                    return
+                    return event
             time.sleep(0.05)
         raise TimeoutError(f'No guest event matching {expected!r}')
 
@@ -71,11 +71,49 @@ class Guest:
         self.call('screendump', filename=str(self.directory / f'{name}.ppm'))
 
 
+def cancel_pipeline(guest, command, names, blocked_side):
+    guest.command(command)
+    prefixes = ['job start ', 'pipeline start ', 'pipeline blocked ', 'ready']
+    stages = {}
+    while prefixes:
+        event = guest.wait(tuple(prefixes))
+        if event.startswith('pipeline blocked ') and event.split()[-1] != blocked_side:
+            continue
+        if event.startswith('pipeline start '):
+            _, _, pid, name = event.split()
+            stages[pid] = name
+            if len(stages) == 2:
+                prefixes.remove('pipeline start ')
+        elif event.startswith('job start '):
+            job = event.split()[-1]
+            prefixes.remove('job start ')
+        elif event.startswith('pipeline blocked '):
+            blocked_job = event.split()[2]
+            prefixes.remove('pipeline blocked ')
+        else:
+            prefixes.remove('ready')
+    if job != blocked_job or set(stages.values()) != names:
+        raise RuntimeError(f'Unexpected blocked job or stages: {job}, {blocked_job}, {stages}')
+
+    guest.command(f'kill {job}')
+    pending = ['ready', *(f'pipeline reaped {pid} {name} 137' for pid, name in stages.items())]
+    while pending:
+        event = guest.wait(tuple(pending))
+        pending.remove(event)
+    guest.command(f'wait {job}')
+    guest.wait('wait exit 137')
+    guest.wait('ready')
+
+
 def exercise(guest, disk, cycles, focus_switches):
     guest.wait('mounted' if disk else 'mount-error')
     guest.wait('ready')
     guest.screenshot('boot')
     if disk:
+        for command in ('uname -r', 'cat /etc/version', 'cat /etc/os-release'):
+            guest.command(command)
+            guest.wait('ready')
+        guest.screenshot('release-version')
         guest.command('help')
         guest.wait('ready')
         guest.screenshot('help-report')
@@ -140,6 +178,35 @@ def exercise(guest, disk, cycles, focus_switches):
     guest.command('version')
     guest.wait('ready')
     guest.screenshot('draft-executed')
+
+    for command in ('cd /tmp', 'echo first-line > pipe-first', 'fallocate -l 65536 pipe-tail',
+                    'cat pipe-first pipe-tail > big.txt'):
+        guest.command(command)
+        guest.wait('ready')
+    cancel_pipeline(guest, 'sleep 30 | head -n 1 &', {'sleep', 'head'}, 'reader')
+    cancel_pipeline(guest, 'cat big.txt | sleep 30 &', {'cat', 'sleep'}, 'writer')
+    guest.screenshot('pipeline-killed')
+
+    guest.command('cat big.txt | head -n 1')
+    head = guest.wait('pipeline start ').split()
+    cat = guest.wait('pipeline start ').split()
+    if head[-1] != 'head' or cat[-1] != 'cat' or head[2] == cat[2]:
+        raise RuntimeError(f'Expected separate head and cat processes, got {head} and {cat}')
+    guest.wait(f'pipeline reaped {cat[2]} cat 0')
+    guest.wait(f'pipeline reaped {head[2]} head 0')
+    guest.wait('ready')
+    guest.screenshot('parallel-pipeline')
+    guest.command('cat pipe-first')
+    guest.wait('ready')
+
+    guest.command('echo eof-marker | wc -l')
+    guest.wait('ready')
+    guest.screenshot('pipeline-eof')
+    for command in ('cat pipe-first absent 2>pipe-errors | head -n 2', 'cat pipe-errors',
+                    'cat absent 2>&1 | grep absent'):
+        guest.command(command)
+        guest.wait('ready')
+    guest.screenshot('pipeline-stderr')
 
     if focus_switches:
         guest.command('dashboard')

@@ -21,8 +21,8 @@ public static class Rm
             if (a is "-f" or "--force") force = true;
             else if (a.StartsWith('-') && a.Length > 1)
             {
-                Output.WriteLine($"rm: invalid option -- '{a}'", ConsoleColor.Red);
-                Output.WriteLine("Try 'rm --help' for more information.", ConsoleColor.Gray);
+                Output.WriteErrorLine($"rm: invalid option -- '{a}'");
+                Output.WriteErrorLine("Try 'rm --help' for more information.", ConsoleColor.Gray);
                 PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
@@ -31,8 +31,8 @@ public static class Rm
 
         if (files.Count == 0)
         {
-            Output.WriteLine("usage: rm [OPTION]... FILE...", ConsoleColor.Yellow);
-            Output.WriteLine("Try 'rm --help' for more information.", ConsoleColor.Gray);
+            Output.WriteErrorLine("usage: rm [OPTION]... FILE...", ConsoleColor.Yellow);
+            Output.WriteErrorLine("Try 'rm --help' for more information.", ConsoleColor.Gray);
             PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
@@ -45,20 +45,20 @@ public static class Rm
             {
                 if (!force)
                 {
-                    Output.WriteLine($"rm: cannot remove '{file}': No such file or directory", ConsoleColor.Red);
+                    Output.WriteErrorLine($"rm: cannot remove '{file}': No such file or directory");
                     hasError = true;
                 }
                 continue;
             }
             if (stat.IsDirectory)
             {
-                Output.WriteLine($"rm: cannot remove '{file}': Is a directory", ConsoleColor.Red);
+                Output.WriteErrorLine($"rm: cannot remove '{file}': Is a directory");
                 hasError = true;
                 continue;
             }
             if (!VfsIO.Remove(path))
             {
-                Output.WriteLine($"rm: cannot remove '{file}': Operation failed", ConsoleColor.Red);
+                Output.WriteErrorLine($"rm: cannot remove '{file}': Operation failed");
                 hasError = true;
             }
         }

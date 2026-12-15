@@ -14,13 +14,13 @@ public static class Cd
         string target = args.Length > 1 ? CManager.ResolvePath(args[1]) : "/";
         if (!VfsManager.TryStat(target, out VfsStat stat))
         {
-            Output.WriteLine($"cd: no such file or directory: {target}", ConsoleColor.Red);
+            Output.WriteErrorLine($"cd: no such file or directory: {target}");
             if (PManager.Get(pid) is PInfo process) process.BuiltinStatus = ExitStatus.Failure;
             return;
         }
         if (!stat.IsDirectory)
         {
-            Output.WriteLine($"cd: not a directory: {target}", ConsoleColor.Red);
+            Output.WriteErrorLine($"cd: not a directory: {target}");
             if (PManager.Get(pid) is PInfo process) process.BuiltinStatus = ExitStatus.Failure;
             return;
         }

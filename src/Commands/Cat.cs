@@ -23,8 +23,8 @@ public static class Cat
             if (a is "-n" or "--number") num = true;
             else if (a.StartsWith('-') && a.Length > 1)
             {
-                Output.WriteLine($"cat: invalid option -- '{a}'", ConsoleColor.Red);
-                Output.WriteLine("Try 'cat --help' for more information.", ConsoleColor.Gray);
+                Output.WriteErrorLine($"cat: invalid option -- '{a}'");
+                Output.WriteErrorLine("Try 'cat --help' for more information.", ConsoleColor.Gray);
                 PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
@@ -56,16 +56,17 @@ public static class Cat
         bool hasError = false;
         foreach (string f in files)
         {
+            if (Output.PipeStopped) break;
             string path = CManager.ResolvePath(f);
             if (!VfsManager.TryStat(path, out VfsStat st))
             {
-                Output.WriteLine($"cat: {f}: No such file or directory", ConsoleColor.Red);
+                Output.WriteErrorLine($"cat: {f}: No such file or directory");
                 hasError = true;
                 continue;
             }
             if (st.IsDirectory)
             {
-                Output.WriteLine($"cat: {f}: Is a directory", ConsoleColor.Red);
+                Output.WriteErrorLine($"cat: {f}: Is a directory");
                 hasError = true;
                 continue;
             }
@@ -80,7 +81,7 @@ public static class Cat
                 });
             if (!ok)
             {
-                Output.WriteLine($"cat: read failed: {f}", ConsoleColor.Red);
+                Output.WriteErrorLine($"cat: read failed: {f}");
                 hasError = true;
             }
             else if (!num && !newline) Output.WriteLine();

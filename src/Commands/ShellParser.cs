@@ -4,11 +4,14 @@ using System.Text;
 
 namespace Novellium.Commands;
 
+internal readonly record struct OutputRedirect(string Operator, string Target);
+
 internal sealed class Stage
 {
     internal string[] Args = [];
-    internal string? Input, Output;
-    internal bool Append;
+    internal string? Input;
+    internal readonly List<OutputRedirect> Outputs = new();
+    internal bool HasRedirection => Input != null || Outputs.Count != 0;
 }
 
 internal sealed class Pipeline
@@ -46,6 +49,15 @@ internal static class ShellParser
             else if (char.IsWhiteSpace(c)) Flush();
             else if (operators && c is '|' or '&' or ';' or '<' or '>')
             {
+                if (c == '>' && start >= 0 && start == i - 1 && input[start] == '2')
+                {
+                    int descriptorOffset = start;
+                    word.Clear();
+                    start = -1;
+                    if (i + 1 < input.Length && input[i + 1] == '&') i++;
+                    tokens.Add(new Token(input[descriptorOffset..(i + 1)], true, descriptorOffset));
+                    continue;
+                }
                 Flush();
                 int at = i;
                 if (c is '&' or '>' && i + 1 < input.Length && input[i + 1] == c) i++;
@@ -79,15 +91,16 @@ internal static class ShellParser
         {
             var token = i < tokens.Count ? tokens[i] : new Token("", true, input.Length);
             if (!token.Operator) { args.Add(token.Value); continue; }
-            if (token.Value is "<" or ">" or ">>")
+            if (token.Value is "<" or ">" or ">>" or "2>" or "2>&")
             {
                 if (++i >= tokens.Count || tokens[i].Operator || tokens[i].Value.Length == 0)
                     return "missing redirection target";
                 if (token.Value == "<") stage.Input = tokens[i].Value;
                 else
                 {
-                    stage.Output = tokens[i].Value;
-                    stage.Append = token.Value == ">>";
+                    if (token.Value == "2>&" && tokens[i].Value != "1")
+                        return "expected descriptor 1 after '2>&'";
+                    stage.Outputs.Add(new OutputRedirect(token.Value, tokens[i].Value));
                 }
                 continue;
             }

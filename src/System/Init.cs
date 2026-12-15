@@ -20,7 +20,7 @@ public static class Init
     private const string MountPoint = "/";
     private const ulong TargetDiskBytes = 512UL * 1024UL * 1024UL; // 512 MiB
 
-    internal const string Version = "0.1.0";
+    internal const string Version = "0.2.0";
     private static string? _rootMountError;
     internal static string? RootMountError => _rootMountError;
 
@@ -88,6 +88,7 @@ public static class Init
             OutputInfo.Warning("Mounted ext2, but filesystem statistics are unavailable.");
 
         InitFsTree();
+        UpdateReleaseFiles();
         return null;
     }
 
@@ -113,11 +114,38 @@ public static class Init
         MakeDir("/usr", (VfsMode)493);
 
         MakeFile("/etc/hostname", "novellium\n");
-        MakeFile("/etc/os-release", $"NAME=Novellium\nID=novellium\nVERSION=\"{Version}\"\nPRETTY_NAME=\"Novellium\"\n");
         MakeFile("/etc/motd", "Welcome to Novellium!\n");
-        MakeFile("/etc/version", $"{Version} (Cosmos 3.0.88 / Limine 8.0.2)\n");
 
         OutputInfo.Ok("Root filesystem structure initialized.");
+    }
+
+    private static void UpdateReleaseFiles()
+    {
+        const string versionPath = "/etc/version";
+        const string releasePath = "/etc/os-release";
+        const string version = $"Novellium {Version} (Cosmos Gen3 / Limine)\n";
+        const string release = $"NAME=Novellium\nID=novellium\nVERSION=\"{Version}\"\nPRETTY_NAME=\"Novellium OS\"\n";
+
+        string old = CManager.ReadFileText(versionPath);
+        if (!VfsManager.TryStat(versionPath, out _) ||
+            old.Trim() is "Novellium 0.1.0 (Cosmos Gen3 / Limine)" or "0.1.0 (Cosmos 3.0.88 / Limine 8.0.2)")
+        {
+            if (!CManager.WriteFileText(versionPath, version, false))
+                OutputInfo.Warning($"Failed to update {versionPath}");
+        }
+
+        string content = CManager.ReadFileText(releasePath);
+        string updated = release;
+        if (VfsManager.TryStat(releasePath, out var stat))
+        {
+            if ((ulong)Encoding.UTF8.GetByteCount(content) != stat.Size) return;
+            string[] lines = content.Split('\n');
+            for (int i = 0; i < lines.Length; i++)
+                if (lines[i] == "VERSION=\"0.1.0\"") lines[i] = $"VERSION=\"{Version}\"";
+            updated = string.Join('\n', lines);
+        }
+        if (updated != content && !CManager.WriteFileText(releasePath, updated, false))
+            OutputInfo.Warning($"Failed to update {releasePath}");
     }
 
     private static void MakeDir(string path, VfsMode mode)

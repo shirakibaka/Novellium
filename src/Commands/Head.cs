@@ -25,8 +25,8 @@ public static class Head
             else if (a.StartsWith('-') && a.Length > 1 && int.TryParse(a[1..], out parsed)) count = parsed;
             else if (a.StartsWith('-') && a.Length > 1)
             {
-                Output.WriteLine($"head: invalid option -- '{a}'", ConsoleColor.Red);
-                Output.WriteLine("Try 'head --help' for more information.", ConsoleColor.Gray);
+                Output.WriteErrorLine($"head: invalid option -- '{a}'");
+                Output.WriteErrorLine("Try 'head --help' for more information.", ConsoleColor.Gray);
                 PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
@@ -35,10 +35,10 @@ public static class Head
 
         if (files.Count == 0 || (files.Count == 1 && files[0] == "-"))
         {
-            if (TextPipe.Input is { } pipe)
+            if (DescriptorTable.Current?.InputPipe is { } pipe)
             {
-                if (count <= 0) pipe.Closed = true;
-                else pipe.Lines(line => { Output.WriteLine(line); return --count > 0; });
+                if (count > 0)
+                    PipeText.Lines(pipe, line => { Output.WriteLine(line); return --count > 0; });
             }
             else PrintHead(Output.GetStdin(), count);
             return;
@@ -46,17 +46,18 @@ public static class Head
 
         foreach (string f in files)
         {
+            if (Output.PipeStopped) break;
             string path = CManager.ResolvePath(f);
             if (!Cosmos.Kernel.System.Vfs.VfsManager.TryStat(path, out var st) || st.IsDirectory)
             {
-                Output.WriteLine($"head: '{f}': No such file or directory", ConsoleColor.Red);
+                Output.WriteErrorLine($"head: '{f}': No such file or directory");
                 PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
             if (files.Count > 1) Output.WriteLine($"==> {f} <==");
             if (!FileText.Lines(path, count, line => Output.WriteLine(line), tail: false))
             {
-                Output.WriteLine($"head: read failed: {f}", ConsoleColor.Red);
+                Output.WriteErrorLine($"head: read failed: {f}");
                 PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }

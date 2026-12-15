@@ -9,7 +9,7 @@ internal static class FileText
     private const int Size = VfsCacheEngine.PageSize;
 
     internal static bool Chunks(string path, Action<string> consume) =>
-        VfsCacheEngine.Read(path, pages => Decode(pages, 0, chunk => { consume(chunk); return TextPipe.Output?.Stopped != true; }));
+        VfsCacheEngine.Read(path, pages => Decode(pages, 0, chunk => { consume(chunk); return true; }));
 
     private static bool Decode(VfsCacheEngine.Pages pages, long start, Func<string, bool> consume)
     {
@@ -17,6 +17,7 @@ internal static class FileText
         char[] chars = new char[Encoding.UTF8.GetMaxCharCount(Size)];
         for (long offset = start; offset < pages.Length;)
         {
+            if (Output.PipeStopped) break;
             int n = pages.Load(offset / Size);
             if (n < 0) return false;
             int skip = (int)(offset % Size);
@@ -37,6 +38,7 @@ internal static class FileText
                 int remaining = limit;
                 for (long i = (pages.Length - 1) / Size; i >= 0 && remaining > 0; i--)
                 {
+                    if (Output.PipeStopped) return true;
                     int n = pages.Load(i);
                     if (n < 0) return false;
                     for (int j = n - 1; j >= 0; j--)
@@ -57,7 +59,7 @@ internal static class FileText
                     pending.Append(chunk, from, j - from);
                     emit(pending.ToString().TrimEnd('\r'));
                     pending.Clear();
-                    if (--limit == 0 || TextPipe.Output?.Stopped == true) return false;
+                    if (--limit == 0 || Output.PipeStopped) return false;
                     from = j + 1;
                 }
                 pending.Append(chunk, from, chunk.Length - from);

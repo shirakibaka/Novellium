@@ -8,7 +8,7 @@ Novellium is an x86_64 operating system built on Cosmos Gen3 (.NET NativeAOT) us
 - **Process Management (`src/Process/Manager.cs`):** Preemptive multi-threading, process table tracking (`Created`, `Running`, `Terminated`, `Zombie`, `Failed`), signal handling (`KillReq`), orphan reparenting to PID 1, and zombie reaping.
 - **Filesystem (`ext2`):** Ext2 driver mounted at `/` with standard hierarchy (`/bin`, `/etc`, `/home/user`, `/var/log`, `/tmp`, `/dev`, `/proc`). System configurations in `/etc/` (`hostname`, `version`, `motd`, `os-release`). Filesystem initialization is idempotent across boots.
 - **Syslog Daemon (`src/Services/Syslogd.cs`):** Background logging service flushing to `/var/log/syslog` with a 200-entry in-memory ring buffer accessible via `dmesg`.
-- **Shell (`src/Commands/Novsh.cs`, `src/Commands/JManager.cs`):** Interactive prompt (`novellium:/path$ `), foreground/background (`&`) execution, job tracking (`jobs`), and path resolution (`.`, `..`).
+- **Shell (`src/Commands/Novsh.cs`, `src/Commands/JManager.cs`):** Interactive prompt (`root:~/path $ `), foreground/background (`&`) execution, job tracking (`jobs`), and path resolution (`.`, `..`).
 
 ## Commands
 
@@ -71,6 +71,36 @@ ring without removing the log file or resetting the dropped-entry counter.
 Plain `test` runs the full regression in fixed order. Only foreground runs
 are supported. Shuffle accepts seeds 1–2147483647 and stress accepts 1–100 rounds.
 
+### Command redirection
+
+Standard output uses descriptor 1 and diagnostics use descriptor 2. A pipeline
+receives standard output by default. Use `2> errors.txt` to write diagnostics
+to a file or `2>&1` to send them to the current standard output destination.
+novsh applies output redirections from left to right.
+
+```sh
+cat input.txt missing.txt > output.txt 2> errors.txt
+cat input.txt missing.txt > combined.txt 2>&1
+cat missing.txt 2>&1 | grep 'No such file'
+```
+
+In `cat input.txt missing.txt 2>&1 > output.txt`, diagnostics keep the original
+destination of standard output, usually the terminal.
+
+When both descriptors name the same file, novsh collects their writes in one
+buffer and publishes the file after the command.
+
+Supported streaming pipelines, such as `cat big.txt | head -n 1`, run in
+separate processes connected by 4 KiB byte pipes. When `head` has enough
+input, it closes its end of the pipe and novsh collects both stages before
+displaying the next prompt. Other pipelines, including stages that change
+the shell state or redirect intermediate standard output, use sequential
+execution.
+
+To cancel a background pipeline, run `kill <pid>` with the job PID printed
+when the pipeline starts. novsh closes both ends of each pipe, collects the
+stages and reports status 137 for the job.
+
 ### Exit status and fatal diagnostics
 
 The shared values in `src/Process/ExitStatus.cs` are 0 for success, 1 for
@@ -89,8 +119,8 @@ serial capture. Native failures that leave neither signal remain a
 ## Pre-built Images
 
 For immediate testing without building from source:
-- **Bootable ISO:** [`dist/Novellium.iso`](dist/Novellium.iso) is an earlier build.
-- **Storage Disk Image:** [`disk`](file:///home/maidochka/Code/cosmos/Novellium/disk) (512 MiB raw Ext2 disk formatted for AHCI SATA) located in the project root directory alongside `Kernel.cs`.
+- **Bootable ISO:** [Novellium 0.2.0 x86_64](dist/Novellium.iso).
+- **Storage disk:** [disk.gz](disk.gz) contains a clean 512 MiB Ext2 image. Novellium creates its directory tree and release files on first boot. Keep an existing working disk to retain its data.
   - When cloning from Git, unpack the compressed image:
     ```bash
     gzip -d -k disk.gz
@@ -162,7 +192,7 @@ in a 128-slot cache, and rewrites and appends to a temporary Ext2 file four
 times. The suite stops after a failed round. The report counts completed
 rounds separately from individual checks. The timeout covers all rounds
 in one boot. Increase it for longer sessions. Stress accepts 1–100 rounds
-(default 10) and runs independently of the 144 regression checks.
+(default 10) and runs independently of the 159 regression checks.
 Inside novsh the commands are `test stress 10` and `test shuffle 847291`.
 The runner publishes one Debug ISO with `-p:NovelliumTestReporting=true`.
 Each headless VM uses two CPUs, 512 MiB RAM and an independent temporary

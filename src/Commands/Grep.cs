@@ -24,8 +24,8 @@ public static class Grep
             else if (a is "-n" or "--line-number") lineNum = true;
             else if (a.StartsWith('-') && a.Length > 1)
             {
-                Output.WriteLine($"grep: invalid option -- '{a}'", ConsoleColor.Red);
-                Output.WriteLine("Try 'grep --help' for more information.", ConsoleColor.Gray);
+                Output.WriteErrorLine($"grep: invalid option -- '{a}'");
+                Output.WriteErrorLine("Try 'grep --help' for more information.", ConsoleColor.Gray);
                 PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
@@ -35,8 +35,8 @@ public static class Grep
 
         if (pattern == null)
         {
-            Output.WriteLine("usage: grep [OPTION]... PATTERN [FILE]...", ConsoleColor.Yellow);
-            Output.WriteLine("Try 'grep --help' for more information.", ConsoleColor.Gray);
+            Output.WriteErrorLine("usage: grep [OPTION]... PATTERN [FILE]...", ConsoleColor.Yellow);
+            Output.WriteErrorLine("Try 'grep --help' for more information.", ConsoleColor.Gray);
             PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
@@ -45,11 +45,11 @@ public static class Grep
 
         if (files.Count == 0 || (files.Count == 1 && files[0] == "-"))
         {
-            if (TextPipe.Input is { } pipe)
+            if (DescriptorTable.Current?.InputPipe is { } pipe)
             {
                 int number = 0;
                 bool matched = false;
-                pipe.Lines(line =>
+                PipeText.Lines(pipe, line =>
                 {
                     number++;
                     if (line.Contains(pattern, comp) != invert)
@@ -57,8 +57,9 @@ public static class Grep
                         matched = true;
                         Output.WriteLine(lineNum ? $"{number}:{line}" : line);
                     }
-                    return true;
-                }, () => pipe.Status = matched ? ExitStatus.Success : ExitStatus.Failure);
+                    return !Output.PipeStopped;
+                });
+                if (!matched) PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
             string stdin = Output.GetStdin();
@@ -70,10 +71,11 @@ public static class Grep
         bool showPrefix = files.Count > 1;
         foreach (string f in files)
         {
+            if (Output.PipeStopped) break;
             string path = CManager.ResolvePath(f);
             if (!Cosmos.Kernel.System.Vfs.VfsManager.TryStat(path, out var st) || st.IsDirectory)
             {
-                Output.WriteLine($"grep: '{f}': No such file or directory", ConsoleColor.Red);
+                Output.WriteErrorLine($"grep: '{f}': No such file or directory");
                 PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
@@ -87,7 +89,7 @@ public static class Grep
                 Output.WriteLine(prefix + (lineNum ? number + ":" : "") + line);
             }))
             {
-                Output.WriteLine($"grep: read failed: {f}", ConsoleColor.Red);
+                Output.WriteErrorLine($"grep: read failed: {f}");
                 PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }

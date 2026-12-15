@@ -26,8 +26,8 @@ public static class Cp
                 else if (a == "--verbose") verbose = true;
                 else if (a != "--force")
                 {
-                    Output.WriteLine($"cp: unrecognized option '{a}'", ConsoleColor.Red);
-                    Output.WriteLine("Try 'cp --help' for more information.", ConsoleColor.Gray);
+                    Output.WriteErrorLine($"cp: unrecognized option '{a}'");
+                    Output.WriteErrorLine("Try 'cp --help' for more information.", ConsoleColor.Gray);
                     PManager.Exit(pid, ExitStatus.Failure);
                     return;
                 }
@@ -41,8 +41,8 @@ public static class Cp
                     else if (c == 'v') verbose = true;
                     else if (c != 'f')
                     {
-                        Output.WriteLine($"cp: invalid option -- '{c}'", ConsoleColor.Red);
-                        Output.WriteLine("Try 'cp --help' for more information.", ConsoleColor.Gray);
+                        Output.WriteErrorLine($"cp: invalid option -- '{c}'");
+                        Output.WriteErrorLine("Try 'cp --help' for more information.", ConsoleColor.Gray);
                         PManager.Exit(pid, ExitStatus.Failure);
                         return;
                     }
@@ -56,8 +56,8 @@ public static class Cp
 
         if (sources.Count < 2)
         {
-            Output.WriteLine("usage: cp [OPTION]... SOURCE... DEST", ConsoleColor.Yellow);
-            Output.WriteLine("Try 'cp --help' for more information.", ConsoleColor.Gray);
+            Output.WriteErrorLine("usage: cp [OPTION]... SOURCE... DEST", ConsoleColor.Yellow);
+            Output.WriteErrorLine("Try 'cp --help' for more information.", ConsoleColor.Gray);
             PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
@@ -70,7 +70,7 @@ public static class Cp
 
         if (sources.Count > 1 && !targetIsDir)
         {
-            Output.WriteLine($"cp: target '{target}' is not a directory", ConsoleColor.Red);
+            Output.WriteErrorLine($"cp: target '{target}' is not a directory");
             PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
@@ -81,7 +81,7 @@ public static class Cp
             string srcPath = CManager.ResolvePath(src);
             if (!VfsManager.TryStat(srcPath, out VfsStat srcStat))
             {
-                Output.WriteLine($"cp: cannot stat '{src}': No such file or directory", ConsoleColor.Red);
+                Output.WriteErrorLine($"cp: cannot stat '{src}': No such file or directory");
                 hasError = true;
                 continue;
             }
@@ -97,13 +97,13 @@ public static class Cp
             {
                 if (!recursive)
                 {
-                    Output.WriteLine($"cp: -r not specified; omitting directory '{src}'", ConsoleColor.Red);
+                    Output.WriteErrorLine($"cp: -r not specified; omitting directory '{src}'");
                     hasError = true;
                     continue;
                 }
                 if (!CopyDir(srcPath, destPath, verbose))
                 {
-                    Output.WriteLine($"cp: cannot copy '{srcPath}' to '{destPath}'", ConsoleColor.Red);
+                    Output.WriteErrorLine($"cp: cannot copy '{srcPath}' to '{destPath}'");
                     hasError = true;
                 }
             }
@@ -111,7 +111,7 @@ public static class Cp
             {
                 if (!CopyFile(srcPath, destPath, verbose))
                 {
-                    Output.WriteLine($"cp: cannot copy '{srcPath}' to '{destPath}'", ConsoleColor.Red);
+                    Output.WriteErrorLine($"cp: cannot copy '{srcPath}' to '{destPath}'");
                     hasError = true;
                 }
             }

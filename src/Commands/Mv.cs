@@ -25,8 +25,8 @@ public static class Mv
                 if (a == "--verbose") verbose = true;
                 else if (a != "--force")
                 {
-                    Output.WriteLine($"mv: unrecognized option '{a}'", ConsoleColor.Red);
-                    Output.WriteLine("Try 'mv --help' for more information.", ConsoleColor.Gray);
+                    Output.WriteErrorLine($"mv: unrecognized option '{a}'");
+                    Output.WriteErrorLine("Try 'mv --help' for more information.", ConsoleColor.Gray);
                     PManager.Exit(pid, ExitStatus.Failure);
                     return;
                 }
@@ -39,8 +39,8 @@ public static class Mv
                     if (c == 'v') verbose = true;
                     else if (c != 'f')
                     {
-                        Output.WriteLine($"mv: invalid option -- '{c}'", ConsoleColor.Red);
-                        Output.WriteLine("Try 'mv --help' for more information.", ConsoleColor.Gray);
+                        Output.WriteErrorLine($"mv: invalid option -- '{c}'");
+                        Output.WriteErrorLine("Try 'mv --help' for more information.", ConsoleColor.Gray);
                         PManager.Exit(pid, ExitStatus.Failure);
                         return;
                     }
@@ -54,8 +54,8 @@ public static class Mv
 
         if (sources.Count < 2)
         {
-            Output.WriteLine("usage: mv [OPTION]... SOURCE... DEST", ConsoleColor.Yellow);
-            Output.WriteLine("Try 'mv --help' for more information.", ConsoleColor.Gray);
+            Output.WriteErrorLine("usage: mv [OPTION]... SOURCE... DEST", ConsoleColor.Yellow);
+            Output.WriteErrorLine("Try 'mv --help' for more information.", ConsoleColor.Gray);
             PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
@@ -68,7 +68,7 @@ public static class Mv
 
         if (sources.Count > 1 && !targetIsDir)
         {
-            Output.WriteLine($"mv: target '{target}' is not a directory", ConsoleColor.Red);
+            Output.WriteErrorLine($"mv: target '{target}' is not a directory");
             PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
@@ -79,7 +79,7 @@ public static class Mv
             string srcPath = CManager.ResolvePath(src);
             if (!VfsManager.TryStat(srcPath, out _))
             {
-                Output.WriteLine($"mv: cannot stat '{src}': No such file or directory", ConsoleColor.Red);
+                Output.WriteErrorLine($"mv: cannot stat '{src}': No such file or directory");
                 hasError = true;
                 continue;
             }
@@ -120,7 +120,7 @@ public static class Mv
             }
         }
 
-        Output.WriteLine($"mv: cannot move '{srcPath}' to '{destPath}': Operation failed", ConsoleColor.Red);
+        Output.WriteErrorLine($"mv: cannot move '{srcPath}' to '{destPath}': Operation failed");
         return false;
     }
 

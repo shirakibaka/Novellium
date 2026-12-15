@@ -25,8 +25,8 @@ public static class Tail
             else if (a.StartsWith('-') && a.Length > 1 && int.TryParse(a[1..], out parsed)) count = parsed;
             else if (a.StartsWith('-') && a.Length > 1)
             {
-                Output.WriteLine($"tail: invalid option -- '{a}'", ConsoleColor.Red);
-                Output.WriteLine("Try 'tail --help' for more information.", ConsoleColor.Gray);
+                Output.WriteErrorLine($"tail: invalid option -- '{a}'");
+                Output.WriteErrorLine("Try 'tail --help' for more information.", ConsoleColor.Gray);
                 PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
@@ -35,16 +35,17 @@ public static class Tail
 
         if (files.Count == 0 || (files.Count == 1 && files[0] == "-"))
         {
-            if (TextPipe.Input is { } pipe)
+            if (DescriptorTable.Current?.InputPipe is { } pipe)
             {
-                if (count <= 0) { pipe.Closed = true; return; }
+                if (count <= 0) return;
                 var recent = new Queue<string>();
-                pipe.Lines(line =>
+                PipeText.Lines(pipe, line =>
                 {
                     if (recent.Count == count) recent.Dequeue();
                     recent.Enqueue(line);
                     return true;
-                }, () => { foreach (string line in recent) Output.WriteLine(line); });
+                });
+                foreach (string line in recent) Output.WriteLine(line);
             }
             else PrintTail(Output.GetStdin(), count);
             return;
@@ -52,17 +53,18 @@ public static class Tail
 
         foreach (string f in files)
         {
+            if (Output.PipeStopped) break;
             string path = CManager.ResolvePath(f);
             if (!Cosmos.Kernel.System.Vfs.VfsManager.TryStat(path, out var st) || st.IsDirectory)
             {
-                Output.WriteLine($"tail: '{f}': No such file or directory", ConsoleColor.Red);
+                Output.WriteErrorLine($"tail: '{f}': No such file or directory");
                 PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
             if (files.Count > 1) Output.WriteLine($"==> {f} <==");
             if (!FileText.Lines(path, count, line => Output.WriteLine(line), tail: true))
             {
-                Output.WriteLine($"tail: read failed: {f}", ConsoleColor.Red);
+                Output.WriteErrorLine($"tail: read failed: {f}");
                 PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }

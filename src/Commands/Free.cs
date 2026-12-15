@@ -21,8 +21,8 @@ public static class Free
             else if (a is "-b" or "--bytes") unit = 1;
             else
             {
-                Output.WriteLine($"free: invalid option -- '{a}'", ConsoleColor.Red);
-                Output.WriteLine("Try 'free --help' for more information.", ConsoleColor.Gray);
+                Output.WriteErrorLine($"free: invalid option -- '{a}'");
+                Output.WriteErrorLine("Try 'free --help' for more information.", ConsoleColor.Gray);
                 PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }

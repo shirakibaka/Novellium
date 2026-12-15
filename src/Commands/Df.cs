@@ -22,8 +22,8 @@ public static class Df
             else if (a is "-m") unit = 1024 * 1024;
             else if (a.StartsWith('-'))
             {
-                Output.WriteLine($"df: invalid option -- '{a}'", ConsoleColor.Red);
-                Output.WriteLine("Try 'df --help' for more information.", ConsoleColor.Gray);
+                Output.WriteErrorLine($"df: invalid option -- '{a}'");
+                Output.WriteErrorLine("Try 'df --help' for more information.", ConsoleColor.Gray);
                 PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
@@ -31,7 +31,7 @@ public static class Df
 
         if (!VfsManager.TryStatFs("/", out VfsStatFs st))
         {
-            Output.WriteLine("df: failed to get filesystem statistics", ConsoleColor.Red);
+            Output.WriteErrorLine("df: failed to get filesystem statistics");
             PManager.Exit(pid, ExitStatus.Failure);
             return;
         }

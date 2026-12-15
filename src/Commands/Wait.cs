@@ -15,20 +15,20 @@ public static class Wait
 
         if (args.Length != 2)
         {
-            Output.WriteLine("usage: wait <pid>", ConsoleColor.Yellow);
-            Output.WriteLine("Try 'wait --help' for more information.", ConsoleColor.Gray);
+            Output.WriteErrorLine("usage: wait <pid>", ConsoleColor.Yellow);
+            Output.WriteErrorLine("Try 'wait --help' for more information.", ConsoleColor.Gray);
             return;
         }
 
         if (!int.TryParse(args[1], out int targetPid) || targetPid <= 0)
         {
-            Output.WriteLine("wait: invalid pid", ConsoleColor.Red);
+            Output.WriteErrorLine("wait: invalid pid");
             return;
         }
 
         if (targetPid == pid)
         {
-            Output.WriteLine("wait: cannot wait for itself", ConsoleColor.Red);
+            Output.WriteErrorLine("wait: cannot wait for itself");
             return;
         }
 
@@ -39,7 +39,7 @@ public static class Wait
             if (!PManager.Wait(pid, targetPid, out int exitCode))
             {
                 if (PManager.IsKillReq(pid)) return;
-                Output.WriteLine($"wait: process {targetPid} not found", ConsoleColor.Red);
+                Output.WriteErrorLine($"wait: process {targetPid} not found");
                 return;
             }
 

@@ -19,8 +19,8 @@ public static class Touch
             string a = args[i];
             if (a.StartsWith('-') && a.Length > 1)
             {
-                Output.WriteLine($"touch: invalid option -- '{a}'", ConsoleColor.Red);
-                Output.WriteLine("Try 'touch --help' for more information.", ConsoleColor.Gray);
+                Output.WriteErrorLine($"touch: invalid option -- '{a}'");
+                Output.WriteErrorLine("Try 'touch --help' for more information.", ConsoleColor.Gray);
                 PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
@@ -29,8 +29,8 @@ public static class Touch
 
         if (files.Count == 0)
         {
-            Output.WriteLine("usage: touch [OPTION]... FILE...", ConsoleColor.Yellow);
-            Output.WriteLine("Try 'touch --help' for more information.", ConsoleColor.Gray);
+            Output.WriteErrorLine("usage: touch [OPTION]... FILE...", ConsoleColor.Yellow);
+            Output.WriteErrorLine("Try 'touch --help' for more information.", ConsoleColor.Gray);
             return;
         }
 
@@ -41,7 +41,7 @@ public static class Touch
             if (VfsManager.TryStat(path, out _)) continue;
             if (!VfsManager.TryCreateFile(path, (VfsMode)420))
             {
-                Output.WriteLine($"touch: cannot touch '{file}': Failed to create file", ConsoleColor.Red);
+                Output.WriteErrorLine($"touch: cannot touch '{file}': Failed to create file");
                 hasError = true;
             }
         }

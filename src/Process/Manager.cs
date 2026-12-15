@@ -1,7 +1,6 @@
 // Manager.cs — PManager: process, thread, signal, and orphan zombie management
 using System;
 using System.Collections.Generic;
-using System.Text;
 using System.Threading;
 using Cosmos.Kernel.Core.Scheduler;
 using Novellium.Commands;
@@ -129,6 +128,14 @@ public static class PManager
 
     public static int Start(string name, string[] args, Action<int, string[]> entry, int parentPid = KernelPid, bool isWaited = false, string? stdinText = null, bool captureStdout = false)
     {
+        var descriptors = new DescriptorTable();
+        descriptors.BindText(stdinText, captureStdout);
+        return Start(name, args, entry, descriptors, parentPid, isWaited);
+    }
+
+    internal static int Start(string name, string[] args, Action<int, string[]> entry,
+        DescriptorTable descriptors, int parentPid, bool isWaited)
+    {
         int pid = -1;
         ReapOrphans();
 
@@ -138,8 +145,7 @@ public static class PManager
             Name = name,
             State = PState.Created,
             IsWaited = isWaited,
-            StdinText = stdinText ?? "",
-            StdoutBuffer = captureStdout ? new StringBuilder() : null
+            Descriptors = descriptors
         };
         Thread thread = new(() =>
         {
@@ -254,7 +260,8 @@ public static class PManager
     private static void Complete(PInfo process)
     {
         int pid = process.Pid;
-        string output = process.StdoutBuffer?.ToString() ?? "";
+        string output = process.Descriptors.OutputCapture?.ToString() ?? "";
+        process.Descriptors.Clear();
         Span<int> reparented = stackalloc int[MaxProcesses];
         int reparentedCount = 0;
 
@@ -279,7 +286,6 @@ public static class PManager
                 }
 
                 p.OutputBuffer = output;
-                p.StdoutBuffer = null;
                 p.ExitCode = p.RequestedExitCode ?? (p.KillReq ? ExitStatus.Killed : ExitStatus.Success);
                 p.State = PState.Zombie;
                 if (p.ParentPid == KernelPid && !p.IsWaited) reapPending = true;
@@ -357,19 +363,31 @@ public static class PManager
     {
         if (pid == KernelPid) return false;
 
+        DescriptorTable descriptors;
         using (LockTable())
         {
-            if (pid >= 0 && pid < MaxProcesses && Procs[pid] != null)
-            {
-                PInfo p = Procs[pid]!;
-                if (p.State is PState.Zombie or PState.Terminated or PState.Failed)
-                    return false;
-
-                p.KillReq = true;
-                return true;
-            }
+            if (MarkKilled(pid) is not { } process) return false;
+            descriptors = process.Descriptors;
         }
-        return false;
+        // Closing a pipe can wake another process. Keep that outside the process table lock.
+        descriptors.ClosePipes();
+        return true;
+    }
+
+    internal static void MarkPipelineKilled(ReadOnlySpan<int> pids)
+    {
+        using (LockTable())
+            foreach (int pid in pids) MarkKilled(pid);
+    }
+
+    private static PInfo? MarkKilled(int pid)
+    {
+        if (pid <= KernelPid || pid >= MaxProcesses || Procs[pid] is not { } process ||
+            process.State is PState.Zombie or PState.Terminated or PState.Failed)
+            return null;
+
+        process.KillReq = true;
+        return process;
     }
 
     public static bool IsKillReq(int pid)

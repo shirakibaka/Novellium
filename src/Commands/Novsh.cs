@@ -4,7 +4,6 @@ using System.Text;
 using System.Threading;
 using Novellium.IO;
 using Novellium.Process;
-using Novellium.Tui;
 
 namespace Novellium.Commands;
 
@@ -21,6 +20,7 @@ public static class Novsh
             int status = CManager.Execute(input, pid, interactive: true);
 #if TEST_REPORTING
             if (input == "test" || input.StartsWith("test ")) TestReport.Emit($"exit {status}");
+            else if (input.StartsWith("wait ")) TestReport.Emit($"wait exit {status}");
 #endif
         }
     }
@@ -75,6 +75,8 @@ public static class Novsh
 
     private static void WritePrompt()
     {
-        Output.Write($"novellium:{CManager.CurrentDirectory}$ ", Theme.Foreground(UiRole.Primary));
+        Output.Write("root:", ConsoleColor.Gray);
+        Output.Write("~" + CManager.CurrentDirectory, ConsoleColor.Cyan);
+        Output.Write(" $ ", ConsoleColor.White);
     }
 }

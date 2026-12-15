@@ -19,8 +19,8 @@ public static class Stat
             string a = args[i];
             if (a.StartsWith('-') && a.Length > 1)
             {
-                Output.WriteLine($"stat: invalid option -- '{a}'", ConsoleColor.Red);
-                Output.WriteLine("Try 'stat --help' for more information.", ConsoleColor.Gray);
+                Output.WriteErrorLine($"stat: invalid option -- '{a}'");
+                Output.WriteErrorLine("Try 'stat --help' for more information.", ConsoleColor.Gray);
                 PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
@@ -29,8 +29,8 @@ public static class Stat
 
         if (targets.Count == 0)
         {
-            Output.WriteLine("usage: stat [OPTION]... FILE...", ConsoleColor.Yellow);
-            Output.WriteLine("Try 'stat --help' for more information.", ConsoleColor.Gray);
+            Output.WriteErrorLine("usage: stat [OPTION]... FILE...", ConsoleColor.Yellow);
+            Output.WriteErrorLine("Try 'stat --help' for more information.", ConsoleColor.Gray);
             PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
@@ -41,7 +41,7 @@ public static class Stat
             string path = CManager.ResolvePath(target);
             if (!VfsManager.TryStat(path, out VfsStat st))
             {
-                Output.WriteLine($"stat: cannot stat '{target}': No such file or directory", ConsoleColor.Red);
+                Output.WriteErrorLine($"stat: cannot stat '{target}': No such file or directory");
                 hasError = true;
                 continue;
             }

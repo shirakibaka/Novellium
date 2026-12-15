@@ -128,6 +128,7 @@ public static partial class MainTest
             ("files", ["paths", "ext2"], "File & Directory Operations", TestFileCommands),
             ("system", ["kernel"], "System Info & Utilities", TestSystemInfoUtilities),
             ("unix", ["processes", "ext2"], "Unix Utilities & Redirection", TestUnixCoreutilsAndRedirection),
+            ("byte-pipe", ["processes"], "Bounded Byte Pipe", TestBytePipe),
             ("find", ["ext2", "files"], "find & tree Commands", TestFindAndTreeCommands),
             ("copy", ["ext2", "files"], "cp & mv Commands", TestCpAndMvCommands),
             ("clock", ["kernel"], "Clock Cache Engine", TestClockCache),
@@ -645,9 +646,23 @@ public static partial class MainTest
         string data = "hit first\n" + new string('x', 24000) + "\nhit last\n";
         Check("Write multi-page pipe input", () => CManager.WriteFileText(big, data, false));
         Check("Early pipe close stops upstream reading", () =>
-            Exec($"cat {big} | head -n 1 > {sink}") == 0 && CManager.ReadFileText(sink).Trim() == "hit first");
+        {
+            long lastPage = (data.Length - 1) / VfsCacheEngine.PageSize;
+            return Exec($"cat {big} | head -n 1 > {sink}") == 0 &&
+                CManager.ReadFileText(sink) == "hit first\n" &&
+                !VfsCacheEngine.Engine.TryGet(VfsCacheEngine.ComputeKey(big, lastPage), out _);
+        });
         Check(Exec($"cat {big} | grep hit | tail -n 1 > {sink}") == 0 &&
             CManager.ReadFileText(sink).Trim() == "hit last", "Three stages process multiple pages and drain EOF");
+        Check("Parallel pipeline preserves split UTF-8 and reaps both stages", () =>
+        {
+            string firstLine = new string('x', VfsCacheEngine.PageSize - 1) + "é\n";
+            if (!CManager.WriteFileText(big, firstLine + data, false)) return false;
+            int parent = PManager.CurrentPid;
+            return Exec($"cat {big} | head -n 1 > {sink}") == 0 &&
+                CManager.ReadFileText(sink) == firstLine &&
+                !PManager.GetSnapshot().Exists(process => process.ParentPid == parent && process.Name is "cat" or "head");
+        });
         Exec($"rm -f {big} {sink}");
 
         string quoted = "/tmp/quoted_pipe.txt";
@@ -662,9 +677,58 @@ public static partial class MainTest
         Exec($"grep alpha < {rFile} > /tmp/stdin_res.txt");
         Check(CManager.ReadFileText("/tmp/stdin_res.txt").Trim() == "alpha", "< input redirection operator");
 
+        TestStderrRedirection(rFile);
+
         Exec($"rm -f {rFile} /tmp/grep_res.txt /tmp/head_res.txt /tmp/tail_res.txt /tmp/wc_res.txt /tmp/tee1.txt /tmp/tee2.txt {andFile1} /tmp/and_out.txt /tmp/and_out2.txt {seqFile} {bgFile} {quoted} /tmp/stdin_res.txt");
 
         return block;
+    }
+
+    private static void TestStderrRedirection(string input)
+    {
+        const string missing = "/novellium-stderr-no-such-file";
+        const string stdout = "/tmp/novellium-stdout";
+        const string stderr = "/tmp/novellium stderr";
+        const string piped = "/tmp/novellium-stderr-pipe";
+        const string sentinel = "/tmp/novellium-stderr-sentinel";
+        string expected = $"cat: {missing}: No such file or directory";
+
+        Check(Exec($"cat {input} {missing} >{stdout} 2>'{stderr}'") == 1 &&
+            CManager.ReadFileText(stdout) == CManager.ReadFileText(input) &&
+            CManager.ReadFileText(stderr).Trim() == expected, "Redirect stdout and stderr independently");
+        Check(Exec($"echo '2>' '2>&1' 2 >{stdout} 2>'{stderr}'") == 0 &&
+            CManager.ReadFileText(stdout).Trim() == "2> 2>&1 2" &&
+            VfsManager.TryStat(stderr, out var errorFile) && errorFile.Size == 0,
+            "Quoted stderr operators stay literal and an empty redirect truncates");
+        Check(Exec($"cat {missing} {input} >{stdout} 2>&1") == 1 &&
+            CManager.ReadFileText(stdout) == expected + "\n" + CManager.ReadFileText(input),
+            "Duplicated stderr preserves the order of writes to stdout");
+        Check(Exec($"cat {input} {missing} 2>&1 >{stdout} | cat >{piped}") == 0 &&
+            CManager.ReadFileText(stdout) == CManager.ReadFileText(input) &&
+            CManager.ReadFileText(piped).Trim() == expected,
+            "Stderr duplication uses the stdout destination at that point");
+        Check(Exec($"cat {missing} | grep 'No such file' >{piped}") == 1 &&
+            CManager.ReadFileText(piped).Length == 0 &&
+            Exec($"cat {missing} 2>&1 | grep 'No such file' >{piped}") == 0 &&
+            CManager.ReadFileText(piped).Trim() == expected, "A pipeline receives stderr only after duplication");
+        Check(Exec($"cd {missing} 2>'{stderr}'") == 1 &&
+            CManager.ReadFileText(stderr).Contains("cd: no such file or directory"),
+            "Builtins write diagnostics to descriptor 2");
+        Check(Exec($"novellium-command-not-found 2>'{stderr}'") == 127 &&
+            CManager.ReadFileText(stderr).Trim() == "Unknown command: novellium-command-not-found",
+            "Command lookup errors follow stderr redirection");
+        Check(Exec("echo hi 2>") == 2 && Exec("echo hi 2>&") == 2 && Exec("echo hi 2>&3") == 2,
+            "Reject invalid stderr redirections");
+        Check(Exec($"touch {sentinel} 2>{missing}/out") == 1 && !VfsManager.TryStat(sentinel, out _),
+            "An invalid stderr destination prevents command execution");
+        Check("A background job keeps its own stderr redirection", () =>
+        {
+            string command = $"cat {missing} 2>'{stderr}'";
+            if (Exec(command + " &") != 0) return false;
+            int pid = JManager.FindPid(PManager.CurrentPid, command);
+            return pid > 0 && Exec($"wait {pid}") == 1 && CManager.ReadFileText(stderr).Trim() == expected;
+        });
+        Exec($"rm -f {stdout} '{stderr}' {piped}");
     }
 
     private static TestBlock TestFindAndTreeCommands()

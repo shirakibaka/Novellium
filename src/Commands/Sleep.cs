@@ -12,8 +12,8 @@ public static class Sleep
     {
         if (args.Length < 2)
         {
-            Output.WriteLine("usage: sleep <seconds>", ConsoleColor.Yellow);
-            Output.WriteLine("Try 'sleep --help' for more information.", ConsoleColor.Gray);
+            Output.WriteErrorLine("usage: sleep <seconds>", ConsoleColor.Yellow);
+            Output.WriteErrorLine("Try 'sleep --help' for more information.", ConsoleColor.Gray);
             PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
@@ -21,14 +21,14 @@ public static class Sleep
 
         if (!int.TryParse(args[1], out int sec) || sec < 0)
         {
-            Output.WriteLine("sleep: invalid time", ConsoleColor.Red);
+            Output.WriteErrorLine("sleep: invalid time");
             PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
 
         for (int i = 0; i < sec; i++)
         {
-            if (PManager.IsKillReq(pid)) return;
+            if (PManager.IsKillReq(pid) || Output.PipeStopped) return;
             Thread.Sleep(1000);
         }
     }

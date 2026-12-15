@@ -19,8 +19,8 @@ public static class Tee
             if (a is "-a" or "--append") append = true;
             else if (a.StartsWith('-') && a.Length > 1)
             {
-                Output.WriteLine($"tee: invalid option -- '{a}'", ConsoleColor.Red);
-                Output.WriteLine("Try 'tee --help' for more information.", ConsoleColor.Gray);
+                Output.WriteErrorLine($"tee: invalid option -- '{a}'");
+                Output.WriteErrorLine("Try 'tee --help' for more information.", ConsoleColor.Gray);
                 PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
@@ -35,7 +35,7 @@ public static class Tee
         {
             if (!CManager.WriteFileText(f, stdin, append))
             {
-                Output.WriteLine($"tee: '{f}': Write error", ConsoleColor.Red);
+                Output.WriteErrorLine($"tee: '{f}': Write error");
                 hasError = true;
             }
         }

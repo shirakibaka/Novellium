@@ -11,8 +11,8 @@ public static class Kill
     {
         if (args.Length != 2)
         {
-            Output.WriteLine("usage: kill <pid>", ConsoleColor.Yellow);
-            Output.WriteLine("Try 'kill --help' for more information.", ConsoleColor.Gray);
+            Output.WriteErrorLine("usage: kill <pid>", ConsoleColor.Yellow);
+            Output.WriteErrorLine("Try 'kill --help' for more information.", ConsoleColor.Gray);
             PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
@@ -20,14 +20,14 @@ public static class Kill
 
         if (!int.TryParse(args[1], out int targetPid))
         {
-            Output.WriteLine("kill: invalid pid", ConsoleColor.Red);
+            Output.WriteErrorLine("kill: invalid pid");
             PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
 
         if (!PManager.Kill(targetPid))
         {
-            Output.WriteLine($"kill: process {targetPid} not found or already stopped", ConsoleColor.Red);
+            Output.WriteErrorLine($"kill: process {targetPid} not found or already stopped");
             PManager.Exit(pid, ExitStatus.Failure);
         }
     }

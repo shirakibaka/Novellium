@@ -1,6 +1,6 @@
 // Process.cs — PInfo: process metadata class
-using System.Text;
 using System.Threading;
+using Novellium.IO;
 
 namespace Novellium.Process;
 
@@ -18,7 +18,6 @@ public class PInfo
     internal bool WaitActive;
     public Thread? Thread;
     public string CurrentDirectory = "/";
-    public string StdinText = "";
-    public StringBuilder? StdoutBuffer;
+    internal DescriptorTable Descriptors = new();
     public string OutputBuffer = "";
 }

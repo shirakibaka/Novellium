@@ -37,8 +37,8 @@ public static class Fallocate
 
         if (length <= 0 || string.IsNullOrEmpty(targetFile))
         {
-            Output.WriteLine("fallocate: length and file operand required", ConsoleColor.Red);
-            Output.WriteLine("Try 'fallocate --help' for more information.", ConsoleColor.Gray);
+            Output.WriteErrorLine("fallocate: length and file operand required");
+            Output.WriteErrorLine("Try 'fallocate --help' for more information.", ConsoleColor.Gray);
             PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
@@ -56,7 +56,7 @@ public static class Fallocate
             return true;
         }))
         {
-            Output.WriteLine($"fallocate: cannot allocate '{targetFile}'", ConsoleColor.Red);
+            Output.WriteErrorLine($"fallocate: cannot allocate '{targetFile}'");
             PManager.Exit(pid, ExitStatus.Failure);
             return;
         }

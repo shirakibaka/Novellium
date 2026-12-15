@@ -83,8 +83,8 @@ public static class CacheTest
             default:
                 if (cmd.StartsWith('-') && cmd is not ("-h" or "--help"))
                 {
-                    Output.WriteLine($"cache: invalid option -- '{cmd}'", ConsoleColor.Red);
-                    Output.WriteLine("Try 'cache --help' for more information.", ConsoleColor.Gray);
+                    Output.WriteErrorLine($"cache: invalid option -- '{cmd}'");
+                    Output.WriteErrorLine("Try 'cache --help' for more information.", ConsoleColor.Gray);
                     PManager.Exit(pid, ExitStatus.Failure);
                 }
                 else
@@ -100,7 +100,7 @@ public static class CacheTest
         string path = CManager.ResolvePath(filePath);
         if (!Cosmos.Kernel.System.Vfs.VfsManager.TryStat(path, out var st) || st.IsDirectory)
         {
-            Output.WriteLine($"cache: '{filePath}': No such file or directory", ConsoleColor.Red);
+            Output.WriteErrorLine($"cache: '{filePath}': No such file or directory");
             PManager.Exit(pid, ExitStatus.Failure);
             return;
         }

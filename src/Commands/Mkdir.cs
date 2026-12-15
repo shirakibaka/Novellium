@@ -21,8 +21,8 @@ public static class Mkdir
             if (a is "-p" or "--parents") parents = true;
             else if (a.StartsWith('-') && a.Length > 1)
             {
-                Output.WriteLine($"mkdir: invalid option -- '{a}'", ConsoleColor.Red);
-                Output.WriteLine("Try 'mkdir --help' for more information.", ConsoleColor.Gray);
+                Output.WriteErrorLine($"mkdir: invalid option -- '{a}'");
+                Output.WriteErrorLine("Try 'mkdir --help' for more information.", ConsoleColor.Gray);
                 PManager.Exit(pid, ExitStatus.Failure);
                 return;
             }
@@ -31,8 +31,8 @@ public static class Mkdir
 
         if (dirs.Count == 0)
         {
-            Output.WriteLine("usage: mkdir [OPTION]... DIRECTORY...", ConsoleColor.Yellow);
-            Output.WriteLine("Try 'mkdir --help' for more information.", ConsoleColor.Gray);
+            Output.WriteErrorLine("usage: mkdir [OPTION]... DIRECTORY...", ConsoleColor.Yellow);
+            Output.WriteErrorLine("Try 'mkdir --help' for more information.", ConsoleColor.Gray);
             PManager.Exit(pid, ExitStatus.Failure);
             return;
         }
@@ -49,13 +49,13 @@ public static class Mkdir
             {
                 if (VfsManager.TryStat(path, out _))
                 {
-                    Output.WriteLine($"mkdir: cannot create directory '{dir}': File exists", ConsoleColor.Red);
+                    Output.WriteErrorLine($"mkdir: cannot create directory '{dir}': File exists");
                     hasError = true;
                     continue;
                 }
                 if (!VfsManager.TryCreateDirectory(path, (VfsMode)493))
                 {
-                    Output.WriteLine($"mkdir: cannot create directory '{dir}': Failed", ConsoleColor.Red);
+                    Output.WriteErrorLine($"mkdir: cannot create directory '{dir}': Failed");
                     hasError = true;
                 }
             }
@@ -75,14 +75,14 @@ public static class Mkdir
             {
                 if (!stat.IsDirectory)
                 {
-                    Output.WriteLine($"mkdir: cannot create directory '{path}': Not a directory", ConsoleColor.Red);
+                    Output.WriteErrorLine($"mkdir: cannot create directory '{path}': Not a directory");
                     return false;
                 }
                 continue;
             }
             if (!VfsManager.TryCreateDirectory(cur, (VfsMode)493))
             {
-                Output.WriteLine($"mkdir: cannot create directory '{cur}': Failed", ConsoleColor.Red);
+                Output.WriteErrorLine($"mkdir: cannot create directory '{cur}': Failed");
                 return false;
             }
         }
